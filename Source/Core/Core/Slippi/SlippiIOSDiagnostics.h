@@ -22,6 +22,10 @@ extern std::atomic<std::uint64_t> frame_gap_max_us;
 extern std::atomic<std::uint64_t> frame_gaps_over_25ms;
 extern std::atomic<std::uint64_t> frame_gaps_over_50ms;
 extern std::atomic<std::uint64_t> ping_peak_us;
+extern std::atomic<std::uint64_t> startup_stall_polls;
+extern std::atomic<std::uint64_t> drawable_wait_max_us;
+extern std::atomic<std::uint64_t> drawable_wait_over_8ms;
+extern std::atomic<std::uint64_t> drawable_unavailable;
 
 inline void ObserveMax(std::atomic<std::uint64_t>& counter, std::uint64_t value)
 {

@@ -18,6 +18,10 @@
 
 #include <fstream>
 
+#ifdef IPHONEOS
+#include "Core/Slippi/SlippiIOSDiagnostics.h"
+#endif
+
 Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
 {
   UpdateActiveConfig();
@@ -457,7 +461,18 @@ bool Metal::Gfx::BindBackbuffer(const ClearColor& clear_color)
   {
     CheckForSurfaceChange();
     CheckForSurfaceResize();
+#ifdef IPHONEOS
+    const auto request_time = SlippiIOSDiagnostics::NowUs();
+#endif
     m_drawable = MRCRetain([m_layer nextDrawable]);
+#ifdef IPHONEOS
+    const auto elapsed = SlippiIOSDiagnostics::NowUs() - request_time;
+    SlippiIOSDiagnostics::ObserveMax(SlippiIOSDiagnostics::drawable_wait_max_us, elapsed);
+    if (elapsed > 8000)
+      SlippiIOSDiagnostics::drawable_wait_over_8ms.fetch_add(1, std::memory_order_relaxed);
+    if (!m_drawable)
+      SlippiIOSDiagnostics::drawable_unavailable.fetch_add(1, std::memory_order_relaxed);
+#endif
     m_backbuffer->UpdateBackbufferTexture([m_drawable texture]);
     SetAndClearFramebuffer(m_backbuffer.get(), clear_color);
     return m_drawable != nullptr;

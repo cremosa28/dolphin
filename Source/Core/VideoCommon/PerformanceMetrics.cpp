@@ -34,6 +34,10 @@ std::atomic<std::uint64_t> frame_gap_max_us{0};
 std::atomic<std::uint64_t> frame_gaps_over_25ms{0};
 std::atomic<std::uint64_t> frame_gaps_over_50ms{0};
 std::atomic<std::uint64_t> ping_peak_us{0};
+std::atomic<std::uint64_t> startup_stall_polls{0};
+std::atomic<std::uint64_t> drawable_wait_max_us{0};
+std::atomic<std::uint64_t> drawable_wait_over_8ms{0};
+std::atomic<std::uint64_t> drawable_unavailable{0};
 }
 #endif
 

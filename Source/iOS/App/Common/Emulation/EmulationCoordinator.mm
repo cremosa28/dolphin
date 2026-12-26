@@ -142,8 +142,15 @@
       Config::SetCurrent(Config::GFX_ENHANCE_MAX_ANISOTROPY, AnisotropicFilteringMode::Force1x);
       Config::SetCurrent(Config::GFX_SHOW_GRAPHS, false);
       Config::SetCurrent(Config::GFX_SHADER_CACHE, true);
-      if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SlippiPrecompileShaders"])
+      NSNumber* precompile = [[NSUserDefaults standardUserDefaults] objectForKey:@"SlippiPrecompileShaders"];
+      if (!precompile || precompile.boolValue)
+      {
+        // Prewarm existing shader cache outside gameplay, with bounded startup parallelism.
         Config::SetCurrent(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, true);
+        Config::SetCurrent(Config::GFX_SHADER_PRECOMPILER_THREADS, 2);
+      }
+      if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SlippiMetalPacing"])
+        Config::SetCurrent(Config::GFX_MTL_USE_PRESENT_DRAWABLE, TriState::On);
     }
 
     std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];

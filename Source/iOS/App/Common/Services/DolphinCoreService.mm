@@ -77,7 +77,7 @@ static NSTimer* StartSlippiDiagnostics()
   NSString* name = [NSString stringWithFormat:@"session-%.0f-%@.csv",
                    NSDate.date.timeIntervalSince1970, [[NSUUID UUID] UUIDString]];
   NSString* path = [directory stringByAppendingPathComponent:name];
-  NSData* header = [@"unix_ms,interval_s,fps,vps,emulation_speed_percent,thermal_state,online,ping_ms,online_frame,match_number,stall_polls,rollback_loads,missing_savestates,max_frame_gap_ms,frames_over_25ms,frames_over_50ms,ping_peak_ms,battery_percent,battery_state,economy_profile\n"
+  NSData* header = [@"unix_ms,interval_s,fps,vps,emulation_speed_percent,thermal_state,online,ping_ms,online_frame,match_number,stall_polls,rollback_loads,missing_savestates,max_frame_gap_ms,frames_over_25ms,frames_over_50ms,ping_peak_ms,battery_percent,battery_state,economy_profile,startup_stall_polls,drawable_wait_max_ms,drawable_wait_over_8ms,drawable_unavailable,precompile_requested,metal_pacing_requested\n"
                     dataUsingEncoding:NSUTF8StringEncoding];
   if (![header writeToFile:path options:NSDataWritingAtomic error:nullptr])
     return nil;
@@ -92,6 +92,7 @@ static NSTimer* StartSlippiDiagnostics()
   __block std::uint64_t previous_frames = 0, previous_vblanks = 0;
   __block std::uint64_t previous_stalls = 0, previous_rollbacks = 0, previous_missing = 0;
   __block std::uint64_t previous_slow = 0, previous_very_slow = 0;
+  __block std::uint64_t previous_startup = 0, previous_waits = 0, previous_unavailable = 0;
   NSTimer* timer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer* unused) {
     using namespace SlippiIOSDiagnostics;
     const auto now = NowUs();
@@ -104,6 +105,10 @@ static NSTimer* StartSlippiDiagnostics()
     const auto verySlow = frame_gaps_over_50ms.load(std::memory_order_relaxed);
     const auto maxGap = frame_gap_max_us.exchange(0, std::memory_order_relaxed);
     const auto peakPing = ping_peak_us.exchange(0, std::memory_order_relaxed);
+    const auto startup = startup_stall_polls.load(std::memory_order_relaxed);
+    const auto drawableMax = drawable_wait_max_us.exchange(0, std::memory_order_relaxed);
+    const auto waits = drawable_wait_over_8ms.load(std::memory_order_relaxed);
+    const auto unavailable = drawable_unavailable.load(std::memory_order_relaxed);
     const bool running = Core::GetState(Core::System::GetInstance()) == Core::State::Running;
     if (!running)
       FlushSlippiRows(false);
@@ -116,11 +121,15 @@ static NSTimer* StartSlippiDiagnostics()
       NSString* frame = online ? [NSString stringWithFormat:@"%d", online_frame.load(std::memory_order_relaxed)] : @"";
       NSString* match = online ? [NSString stringWithFormat:@"%llu", (unsigned long long)match_number.load(std::memory_order_relaxed)] : @"";
       const auto thermal = NSProcessInfo.processInfo.thermalState;
-      NSString* peak = online ? [NSString stringWithFormat:@"%.2f", peakPing / 1000.0] : @"";
+      NSString* peak = online && peakPing > 0 ? [NSString stringWithFormat:@"%.2f", peakPing / 1000.0] : @"";
       const auto battery = UIDevice.currentDevice.batteryLevel;
       NSString* batteryPercent = battery >= 0 ? [NSString stringWithFormat:@"%.1f", battery * 100.0] : @"";
       NSNumber* economy = [[NSUserDefaults standardUserDefaults] objectForKey:@"SlippiEconomyProfile"];
-      NSString* row = [NSString stringWithFormat:@"%.0f,%.3f,%.2f,%.2f,%.2f,%ld,%d,%@,%@,%@,%llu,%llu,%llu,%.3f,%llu,%llu,%@,%@,%ld,%d\n",
+      NSNumber* precompile = [[NSUserDefaults standardUserDefaults] objectForKey:@"SlippiPrecompileShaders"];
+      const bool economyEnabled = !economy || economy.boolValue;
+      const bool precompileRequested = economyEnabled && (!precompile || precompile.boolValue);
+      const bool pacingRequested = economyEnabled && [[NSUserDefaults standardUserDefaults] boolForKey:@"SlippiMetalPacing"];
+      NSString* row = [NSString stringWithFormat:@"%.0f,%.3f,%.2f,%.2f,%.2f,%ld,%d,%@,%@,%@,%llu,%llu,%llu,%.3f,%llu,%llu,%@,%@,%ld,%d,%llu,%.3f,%llu,%llu,%d,%d\n",
                        NSDate.date.timeIntervalSince1970 * 1000.0, seconds,
                        (frames - previous_frames) / seconds, (blanks - previous_vblanks) / seconds,
                        g_perf_metrics.GetSpeed() * 100.0, (long)thermal, (int)online, ping, frame, match,
@@ -131,7 +140,11 @@ static NSTimer* StartSlippiDiagnostics()
                        (unsigned long long)(slow - previous_slow),
                        (unsigned long long)(verySlow - previous_very_slow),
                        peak, batteryPercent, (long)UIDevice.currentDevice.batteryState,
-                       (int)(!economy || economy.boolValue)];
+                       (int)economyEnabled,
+                       (unsigned long long)(startup - previous_startup), drawableMax / 1000.0,
+                       (unsigned long long)(waits - previous_waits),
+                       (unsigned long long)(unavailable - previous_unavailable),
+                       (int)precompileRequested, (int)pacingRequested];
       [s_diagnosticRows appendString:row];
       if (++s_diagnosticRowCount >= 5)
         FlushSlippiRows(false);
@@ -144,6 +157,9 @@ static NSTimer* StartSlippiDiagnostics()
     previous_missing = missingCount;
     previous_slow = slow;
     previous_very_slow = verySlow;
+    previous_startup = startup;
+    previous_waits = waits;
+    previous_unavailable = unavailable;
   }];
   [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
   return timer;

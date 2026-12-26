@@ -1365,7 +1365,12 @@ void CEXISlippi::handleMatchQuality(s32 frame, bool is_stall)
   if (frame == 1 && (prevFrame != 1 || tick - last_online_us.load(std::memory_order_relaxed) > 2000000))
     match_number.fetch_add(1, std::memory_order_relaxed);
   if (is_stall)
+  {
     stalls.fetch_add(1, std::memory_order_relaxed);
+    // Observe the first two seconds of game frames, without changing netplay decisions.
+    if (frame >= 0 && frame <= 120)
+      startup_stall_polls.fetch_add(1, std::memory_order_relaxed);
+  }
   last_online_us.store(tick, std::memory_order_release);
 #endif
   if (!slprs_match_quality_on_frame(info))

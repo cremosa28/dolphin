@@ -38,10 +38,18 @@ class SettingsRootViewController : UITableViewController {
       notice.addAction(UIAlertAction(title: "OK", style: .default))
       self.present(notice, animated: true)
     })
-    let precompile = defaults.bool(forKey: "SlippiPrecompileShaders")
+    let precompile = (defaults.object(forKey: "SlippiPrecompileShaders") as? Bool) ?? true
     menu.addAction(UIAlertAction(title: precompile ? "Disable shader precompile" : "Precompile shaders on boot", style: .default) { _ in
       defaults.set(!precompile, forKey: "SlippiPrecompileShaders")
     })
+    let pacing = defaults.bool(forKey: "SlippiMetalPacing")
+    menu.addAction(UIAlertAction(title: pacing ? "Disable experimental Metal pacing" : "Try experimental Metal pacing", style: .default) { _ in
+      defaults.set(!pacing, forKey: "SlippiMetalPacing")
+      let notice = UIAlertController(title: "Restart game to apply", message: "Test offline first. This option may affect latency; turn it off if performance worsens. Energy profile only.", preferredStyle: .alert)
+      notice.addAction(UIAlertAction(title: "OK", style: .default))
+      self.present(notice, animated: true)
+    })
+    menu.addAction(UIAlertAction(title: "Export latest diagnostics", style: .default) { _ in self.showDiagnosticsHistory(latestOnly: true) })
     menu.addAction(UIAlertAction(title: "Test built-in StikJIT helper", style: .default) { _ in
       SlippiJITHelperProbe.shared.run { message in
         let result = UIAlertController(title: "Built-in helper test", message: message, preferredStyle: .alert)
@@ -141,13 +149,19 @@ class SettingsRootViewController : UITableViewController {
   }
 
 
-  private func showDiagnosticsHistory() {
+  private func showDiagnosticsHistory(latestOnly: Bool = false) {
     DolphinCoreService.flushSlippiDiagnostics()
     let dir = URL(fileURLWithPath: UserFolderUtil.getUserFolder()).appendingPathComponent("Diagnostics")
     let files = (try? FileManager.default.contentsOfDirectory(
       at: dir, includingPropertiesForKeys: [.contentModificationDateKey],
       options: [.skipsHiddenFiles])) ?? []
-    let csv = files.filter { $0.pathExtension == "csv" }.sorted {
+    // Ignore header-only sessions created before any emulation took place.
+    let csv = files.filter { url in
+      guard url.pathExtension == "csv", let handle = try? FileHandle(forReadingFrom: url) else { return false }
+      defer { try? handle.close() }
+      guard let prefix = try? handle.read(upToCount: 4096) else { return false }
+      return prefix.filter { $0 == 10 }.count >= 2
+    }.sorted {
       let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       return a > b
@@ -156,6 +170,10 @@ class SettingsRootViewController : UITableViewController {
       let alert = UIAlertController(title: "Diagnostics", message: "No diagnostic file available yet.", preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: "OK", style: .default))
       present(alert, animated: true)
+      return
+    }
+    if latestOnly, let first = csv.first {
+      exportDiagnostics(first)
       return
     }
     let menu = UIAlertController(title: "Diagnostics history", message: "Choose a session to export.", preferredStyle: .actionSheet)
@@ -196,7 +214,16 @@ class SettingsRootViewController : UITableViewController {
       let maxFrameGap = extended.compactMap { Double($0[13]) }.max()
       let slow = extended.compactMap { Int($0[14]) }.reduce(0, +)
       let verySlow = extended.compactMap { Int($0[15]) }.reduce(0, +)
-      let peakPing = extended.compactMap { Double($0[16]) }.max()
+      let peakPing = extended.compactMap { Double($0[16]) }.filter { $0 > 0 }.max()
+      let v4 = selected.filter { $0.count >= 26 }
+      let startup = v4.compactMap { Int($0[20]) }.reduce(0, +)
+      let drawableMax = v4.compactMap { Double($0[21]) }.max()
+      let waits = v4.compactMap { Int($0[22]) }.reduce(0, +)
+      let unavailable = v4.compactMap { Int($0[23]) }.reduce(0, +)
+      let currentBattery = UIDevice.current.batteryLevel
+      let liveBattery = currentBattery >= 0 ? String(format: "%.1f%%", currentBattery * 100) : "unknown"
+      let drawableText = drawableMax.map { String(format: "%.2f ms", $0) } ?? "n/a"
+      let v4Text = v4.isEmpty ? "V4 timing counters: not recorded" : "V4 timing counters (\(v4.count) samples): startup stalls \(startup), drawable wait max \(drawableText), waits over 8 ms \(waits), unavailable drawables \(unavailable)"
       let battery = rows.filter { $0.count >= 20 }.compactMap { Double($0[17]) }
       let batterySummary = battery.first.flatMap { first in battery.last.map { last in String(format: "%.1f%% -> %.1f%%", first, last) } } ?? "n/a"
       var matchSummary = ""
@@ -224,7 +251,9 @@ class SettingsRootViewController : UITableViewController {
       Maximum render gap: \(maxGapString)
       Render gaps over 25/50 ms: \(slow) / \(verySlow) (V3 samples: \(extended.count))
       Peak ping: \(peakPingString)
-      Battery: \(batterySummary)
+      Battery (sampled, OS-reported): \(batterySummary)
+      Battery at export (not necessarily end of match): \(liveBattery), state \(UIDevice.current.batteryState.rawValue)
+      \(v4Text)
       \(matchSummary)
       """
       let summaryURL = latest.deletingPathExtension().appendingPathExtension("txt")
