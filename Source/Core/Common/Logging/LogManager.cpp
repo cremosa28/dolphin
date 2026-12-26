@@ -273,7 +273,9 @@ std::string LogManager::GetTimestamp()
   const auto now = std::chrono::system_clock::now();
   const auto now_s = std::chrono::floor<std::chrono::seconds>(now);
   const auto now_ms = std::chrono::floor<std::chrono::milliseconds>(now);
-  return fmt::format("{:%M:%S}:{:03}", now_s, (now_ms - now_s).count());
+  // Format the UTC fields directly instead of instantiating fmt's time_point formatter.
+  const auto utc = fmt::gmtime(now_s);
+  return fmt::format("{:02}:{:02}:{:03}", utc.tm_min, utc.tm_sec, (now_ms - now_s).count());
 }
 
 void LogManager::LogWithFullPath(LogLevel level, LogType type, const char* file, int line,
