@@ -19,11 +19,15 @@ final class SlippiJITHelperProbe {
   static func installationReport() -> String {
     let host = Bundle.main.bundleIdentifier ?? "unavailable"
     let extensions = Bundle.main.bundleURL.appendingPathComponent("Extensions", isDirectory: true)
-    let definition = extensions.appendingPathComponent("DolphiniOS.appext")
     let helperURL = extensions.appendingPathComponent("JITEnabler.appex", isDirectory: true)
     let helper = Bundle(url: helperURL)
     let helperID = helper?.bundleIdentifier ?? "unavailable"
-    let definitionPresent = FileManager.default.fileExists(atPath: definition.path)
+    // Inspect both the host bundle and its Extensions directory. Report the actual file name.
+    let definitionNames = [Bundle.main.bundleURL, extensions].flatMap { directory in
+      (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+    }.filter { ["appext", "appexpt"].contains($0.pathExtension.lowercased()) }
+      .map { $0.lastPathComponent }.sorted()
+    let definitionDescription = definitionNames.isEmpty ? "not found" : definitionNames.joined(separator: ", ")
     let helperPresent = FileManager.default.fileExists(atPath: helperURL.path)
     let framework = helperURL.appendingPathComponent("Frameworks/StikJIT.framework/StikJIT")
     let frameworkPresent = FileManager.default.fileExists(atPath: framework.path)
@@ -36,7 +40,7 @@ final class SlippiJITHelperProbe {
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
     Host unchanged by signing: \(host == bindingHostID ? "yes" : "no")
-    Extension point file: \(definitionPresent ? "present" : "missing")
+    Extension point inventory: \(definitionDescription)
     Embedded helper: \(helperPresent ? "present" : "missing")
     Installed helper: \(helperID)
     Helper ID matches installed host: \(helperID == host + ".JITEnabler" ? "yes" : "no")
