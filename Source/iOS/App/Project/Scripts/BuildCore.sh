@@ -3,6 +3,10 @@
 set -e
 
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+if [ -n "${SLIPPI_RUST_BIN:-}" ]; then
+    PATH="$SLIPPI_RUST_BIN:$PATH"
+fi
+export PATH
 
 REPO_ROOT_DIR="$PROJECT_DIR/../../.."
 CMAKE_BUILD_DIR="$REPO_ROOT_DIR/build-$PLATFORM_NAME-$DOL_CORE_BUILD_TARGET"

@@ -36,7 +36,10 @@ workflows:
             brew install rustup
           fi
           rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component rustc-dev --target aarch64-apple-ios
+          rust_bin="$(dirname "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" rustc)")"
+          export PATH="$rust_bin:$PATH"
           rustc --version
+          cargo --version
           mkdir -p "$CM_BUILD_DIR/.codemagic-build"
           python3 -m venv "$CM_BUILD_DIR/.codemagic-build/venv"
           "$CM_BUILD_DIR/.codemagic-build/venv/bin/python" -m pip install polib
@@ -44,7 +47,8 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
-          export PATH="$CM_BUILD_DIR/.codemagic-build/venv/bin:$HOME/.cargo/bin:$PATH"
+          rust_bin="$(dirname "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" rustc)")"
+          export PATH="$CM_BUILD_DIR/.codemagic-build/venv/bin:$rust_bin:$HOME/.cargo/bin:$PATH"
           build_dir="$CM_BUILD_DIR/.codemagic-build"
           xcodebuild archive \
             -project Source/iOS/App/DolphiniOS.xcodeproj \
@@ -54,6 +58,8 @@ workflows:
             -scheme "DiOS (NJB)" \
             -sdk iphoneos -destination "generic/platform=iOS" \
             DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
+            SLIPPI_RUST_BIN="$rust_bin" \
+            RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" \
             DOL_BUILD_SOURCE=development \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             2>&1 | tee "$build_dir/build.log"
