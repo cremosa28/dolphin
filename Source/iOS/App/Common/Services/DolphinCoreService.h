@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface DolphinCoreService : UIResponder <UIApplicationDelegate>
 
++ (void)flushSlippiDiagnostics;
+
 @end
 
 NS_ASSUME_NONNULL_END

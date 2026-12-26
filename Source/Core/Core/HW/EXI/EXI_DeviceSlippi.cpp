@@ -1359,6 +1359,7 @@ void CEXISlippi::handleMatchQuality(s32 frame, bool is_stall)
 #ifdef IPHONEOS
   using namespace SlippiIOSDiagnostics;
   ping_us.store(info.ping_us, std::memory_order_relaxed);
+  ObserveMax(ping_peak_us, info.ping_us);
   const auto prevFrame = online_frame.exchange(frame, std::memory_order_relaxed);
   const auto tick = NowUs();
   if (frame == 1 && (prevFrame != 1 || tick - last_online_us.load(std::memory_order_relaxed) > 2000000))

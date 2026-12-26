@@ -17,6 +17,20 @@ extern std::atomic<std::uint64_t> last_online_us;
 extern std::atomic<std::uint64_t> ping_us;
 extern std::atomic<std::int32_t> online_frame;
 extern std::atomic<std::uint64_t> match_number;
+extern std::atomic<std::uint64_t> last_frame_us;
+extern std::atomic<std::uint64_t> frame_gap_max_us;
+extern std::atomic<std::uint64_t> frame_gaps_over_25ms;
+extern std::atomic<std::uint64_t> frame_gaps_over_50ms;
+extern std::atomic<std::uint64_t> ping_peak_us;
+
+inline void ObserveMax(std::atomic<std::uint64_t>& counter, std::uint64_t value)
+{
+  auto previous = counter.load(std::memory_order_relaxed);
+  while (value > previous &&
+         !counter.compare_exchange_weak(previous, value, std::memory_order_relaxed))
+  {
+  }
+}
 
 inline std::uint64_t NowUs()
 {

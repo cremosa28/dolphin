@@ -47,7 +47,10 @@
   if (self = [super init]) {
     _mtkView = [[MTKView alloc] init];
     _mtkView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _mtkView.preferredFramesPerSecond = 120;
+    // The Metal backend presents directly to CAMetalLayer. MTKView's own
+    // display-link draw loop is redundant; it has no draw delegate.
+    _mtkView.preferredFramesPerSecond = 60;
+    _mtkView.paused = YES;
     
     _metalLayer = (CAMetalLayer*)_mtkView.layer;
     
@@ -127,6 +130,22 @@
       Config::SetBase(Config::GFX_VERTEX_LOADER_TYPE, VertexLoaderType::Software);
     }
     
+    // Reversible per-run graphics profile. Do not modify the stored settings,
+    // simulation speed, rollback behavior, controller timing or aspect ratio.
+    NSNumber* economy = [[NSUserDefaults standardUserDefaults] objectForKey:@"SlippiEconomyProfile"];
+    if (!economy || economy.boolValue)
+    {
+      Config::ConfigChangeCallbackGuard guard;
+      Config::SetCurrent(Config::GFX_EFB_SCALE, 1);
+      Config::SetCurrent(Config::GFX_MSAA, static_cast<u32>(1));
+      Config::SetCurrent(Config::GFX_SSAA, false);
+      Config::SetCurrent(Config::GFX_ENHANCE_MAX_ANISOTROPY, AnisotropicFilteringMode::Force1x);
+      Config::SetCurrent(Config::GFX_SHOW_GRAPHS, false);
+      Config::SetCurrent(Config::GFX_SHADER_CACHE, true);
+      if ([[NSUserDefaults standardUserDefaults] boolForKey:@"SlippiPrecompileShaders"])
+        Config::SetCurrent(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, true);
+    }
+
     std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
     
     if (!BootManager::BootCore(system, std::move(boot), wsi)) {

@@ -33,6 +33,40 @@
 
 // Sample on the UI run loop; write the CSV on a serial utility queue.
 // No account details, addresses, controller inputs or game content are recorded.
+// Main-thread buffer; file operations are serialized on a utility queue.
+// Flush on export/background and every five samples instead of opening the file every second.
+static NSMutableString* s_diagnosticRows;
+static NSString* s_diagnosticPath;
+static dispatch_queue_t s_diagnosticWriter;
+static NSUInteger s_diagnosticRowCount;
+
+static void FlushSlippiRows(bool wait)
+{
+  if (s_diagnosticWriter == nil)
+    return;
+  if (s_diagnosticRows.length != 0)
+  {
+    NSData* data = [s_diagnosticRows dataUsingEncoding:NSUTF8StringEncoding];
+    NSString* path = s_diagnosticPath;
+    [s_diagnosticRows setString:@""];
+    s_diagnosticRowCount = 0;
+    dispatch_async(s_diagnosticWriter, ^{
+      NSFileHandle* handle = [NSFileHandle fileHandleForWritingAtPath:path];
+      if (!handle) return;
+      @try {
+        [handle seekToEndOfFile];
+        [handle writeData:data];
+      } @catch (NSException* exception) {
+        NSLog(@"Slippi diagnostic write failed: %@", exception.name);
+      } @finally {
+        [handle closeFile];
+      }
+    });
+  }
+  if (wait)
+    dispatch_sync(s_diagnosticWriter, ^{});
+}
+
 static NSTimer* StartSlippiDiagnostics()
 {
   NSString* directory = [[UserFolderUtil getUserFolder] stringByAppendingPathComponent:@"Diagnostics"];
@@ -43,15 +77,21 @@ static NSTimer* StartSlippiDiagnostics()
   NSString* name = [NSString stringWithFormat:@"session-%.0f-%@.csv",
                    NSDate.date.timeIntervalSince1970, [[NSUUID UUID] UUIDString]];
   NSString* path = [directory stringByAppendingPathComponent:name];
-  NSData* header = [@"unix_ms,interval_s,fps,vps,emulation_speed_percent,thermal_state,online,ping_ms,online_frame,match_number,stall_polls,rollback_loads,missing_savestates\n"
+  NSData* header = [@"unix_ms,interval_s,fps,vps,emulation_speed_percent,thermal_state,online,ping_ms,online_frame,match_number,stall_polls,rollback_loads,missing_savestates,max_frame_gap_ms,frames_over_25ms,frames_over_50ms,ping_peak_ms,battery_percent,battery_state,economy_profile\n"
                     dataUsingEncoding:NSUTF8StringEncoding];
   if (![header writeToFile:path options:NSDataWritingAtomic error:nullptr])
     return nil;
 
-  dispatch_queue_t writer = dispatch_queue_create("org.slippi.ios.diagnostics", DISPATCH_QUEUE_SERIAL);
+  s_diagnosticWriter = dispatch_queue_create("org.slippi.ios.diagnostics",
+      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+  s_diagnosticPath = path;
+  s_diagnosticRows = [NSMutableString string];
+  s_diagnosticRowCount = 0;
+  UIDevice.currentDevice.batteryMonitoringEnabled = YES;
   __block std::uint64_t previous_time = 0;
   __block std::uint64_t previous_frames = 0, previous_vblanks = 0;
   __block std::uint64_t previous_stalls = 0, previous_rollbacks = 0, previous_missing = 0;
+  __block std::uint64_t previous_slow = 0, previous_very_slow = 0;
   NSTimer* timer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer* unused) {
     using namespace SlippiIOSDiagnostics;
     const auto now = NowUs();
@@ -60,7 +100,13 @@ static NSTimer* StartSlippiDiagnostics()
     const auto stallCount = stalls.load(std::memory_order_relaxed);
     const auto rollbackCount = rollback_loads.load(std::memory_order_relaxed);
     const auto missingCount = missing_states.load(std::memory_order_relaxed);
+    const auto slow = frame_gaps_over_25ms.load(std::memory_order_relaxed);
+    const auto verySlow = frame_gaps_over_50ms.load(std::memory_order_relaxed);
+    const auto maxGap = frame_gap_max_us.exchange(0, std::memory_order_relaxed);
+    const auto peakPing = ping_peak_us.exchange(0, std::memory_order_relaxed);
     const bool running = Core::GetState(Core::System::GetInstance()) == Core::State::Running;
+    if (!running)
+      FlushSlippiRows(false);
     if (running && previous_time != 0 && now > previous_time && now - previous_time < 5000000)
     {
       const double seconds = (now - previous_time) / 1000000.0;
@@ -70,25 +116,25 @@ static NSTimer* StartSlippiDiagnostics()
       NSString* frame = online ? [NSString stringWithFormat:@"%d", online_frame.load(std::memory_order_relaxed)] : @"";
       NSString* match = online ? [NSString stringWithFormat:@"%llu", (unsigned long long)match_number.load(std::memory_order_relaxed)] : @"";
       const auto thermal = NSProcessInfo.processInfo.thermalState;
-      NSString* row = [NSString stringWithFormat:@"%.0f,%.3f,%.2f,%.2f,%.2f,%ld,%d,%@,%@,%@,%llu,%llu,%llu\n",
+      NSString* peak = online ? [NSString stringWithFormat:@"%.2f", peakPing / 1000.0] : @"";
+      const auto battery = UIDevice.currentDevice.batteryLevel;
+      NSString* batteryPercent = battery >= 0 ? [NSString stringWithFormat:@"%.1f", battery * 100.0] : @"";
+      NSNumber* economy = [[NSUserDefaults standardUserDefaults] objectForKey:@"SlippiEconomyProfile"];
+      NSString* row = [NSString stringWithFormat:@"%.0f,%.3f,%.2f,%.2f,%.2f,%ld,%d,%@,%@,%@,%llu,%llu,%llu,%.3f,%llu,%llu,%@,%@,%ld,%d\n",
                        NSDate.date.timeIntervalSince1970 * 1000.0, seconds,
                        (frames - previous_frames) / seconds, (blanks - previous_vblanks) / seconds,
                        g_perf_metrics.GetSpeed() * 100.0, (long)thermal, (int)online, ping, frame, match,
                        (unsigned long long)(stallCount - previous_stalls),
                        (unsigned long long)(rollbackCount - previous_rollbacks),
-                       (unsigned long long)(missingCount - previous_missing)];
-      dispatch_async(writer, ^{
-        NSFileHandle* handle = [NSFileHandle fileHandleForWritingAtPath:path];
-        if (!handle) return;
-        @try {
-          [handle seekToEndOfFile];
-          [handle writeData:[row dataUsingEncoding:NSUTF8StringEncoding]];
-        } @catch (NSException* exception) {
-          NSLog(@"Slippi diagnostic write failed: %@", exception.name);
-        } @finally {
-          [handle closeFile];
-        }
-      });
+                       (unsigned long long)(missingCount - previous_missing),
+                       maxGap / 1000.0,
+                       (unsigned long long)(slow - previous_slow),
+                       (unsigned long long)(verySlow - previous_very_slow),
+                       peak, batteryPercent, (long)UIDevice.currentDevice.batteryState,
+                       (int)(!economy || economy.boolValue)];
+      [s_diagnosticRows appendString:row];
+      if (++s_diagnosticRowCount >= 5)
+        FlushSlippiRows(false);
     }
     previous_time = running ? now : 0;
     previous_frames = frames;
@@ -96,6 +142,8 @@ static NSTimer* StartSlippiDiagnostics()
     previous_stalls = stallCount;
     previous_rollbacks = rollbackCount;
     previous_missing = missingCount;
+    previous_slow = slow;
+    previous_very_slow = verySlow;
   }];
   [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
   return timer;
@@ -103,6 +151,10 @@ static NSTimer* StartSlippiDiagnostics()
 
 @implementation DolphinCoreService {
   NSTimer* _diagnosticsTimer;
+}
+
++ (void)flushSlippiDiagnostics {
+  FlushSlippiRows(true);
 }
 
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary<UIApplicationLaunchOptionsKey,id>*)launchOptions {
@@ -177,6 +229,7 @@ static NSTimer* StartSlippiDiagnostics()
 }
 
 - (void)applicationWillResignActive:(UIApplication*)application {
+  FlushSlippiRows(true);
   DOLHostQueueRunSync(^{
     auto& system = Core::System::GetInstance();
     
@@ -191,6 +244,7 @@ static NSTimer* StartSlippiDiagnostics()
 
 - (void)applicationWillTerminate:(UIApplication*)application {
   [_diagnosticsTimer invalidate];
+  FlushSlippiRows(true);
   DOLHostQueueRunSync(^{
     auto& system = Core::System::GetInstance();
     

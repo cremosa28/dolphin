@@ -29,11 +29,19 @@ std::atomic<std::uint64_t> last_online_us{0};
 std::atomic<std::uint64_t> ping_us{0};
 std::atomic<std::int32_t> online_frame{0};
 std::atomic<std::uint64_t> match_number{0};
+std::atomic<std::uint64_t> last_frame_us{0};
+std::atomic<std::uint64_t> frame_gap_max_us{0};
+std::atomic<std::uint64_t> frame_gaps_over_25ms{0};
+std::atomic<std::uint64_t> frame_gaps_over_50ms{0};
+std::atomic<std::uint64_t> ping_peak_us{0};
 }
 #endif
 
 void PerformanceMetrics::Reset()
 {
+#ifdef IPHONEOS
+  SlippiIOSDiagnostics::last_frame_us.store(0, std::memory_order_relaxed);
+#endif
   m_fps_counter.Reset();
   m_vps_counter.Reset();
 
@@ -48,7 +56,19 @@ void PerformanceMetrics::CountFrame()
 {
   m_fps_counter.Count();
 #ifdef IPHONEOS
-  SlippiIOSDiagnostics::rendered_frames.fetch_add(1, std::memory_order_relaxed);
+  using namespace SlippiIOSDiagnostics;
+  const auto now = NowUs();
+  const auto previous = last_frame_us.exchange(now, std::memory_order_relaxed);
+  if (previous != 0 && now >= previous)
+  {
+    const auto gap = now - previous;
+    ObserveMax(frame_gap_max_us, gap);
+    if (gap > 25000)
+      frame_gaps_over_25ms.fetch_add(1, std::memory_order_relaxed);
+    if (gap > 50000)
+      frame_gaps_over_50ms.fetch_add(1, std::memory_order_relaxed);
+  }
+  rendered_frames.fetch_add(1, std::memory_order_relaxed);
 #endif
 }
 
@@ -62,6 +82,9 @@ void PerformanceMetrics::CountVBlank()
 
 void PerformanceMetrics::OnEmulationStateChanged([[maybe_unused]] Core::State state)
 {
+#ifdef IPHONEOS
+  SlippiIOSDiagnostics::last_frame_us.store(0, std::memory_order_relaxed);
+#endif
   m_fps_counter.InvalidateLastTime();
   m_vps_counter.InvalidateLastTime();
 }

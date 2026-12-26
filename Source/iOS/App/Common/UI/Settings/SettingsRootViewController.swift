@@ -14,7 +14,7 @@ class SettingsRootViewController : UITableViewController {
     versionLabel.text = versionManager.appVersion.userFacing
     coreVersionLabel.text = versionManager.coreVersion
     navigationItem.rightBarButtonItem = UIBarButtonItem(
-      title: "Diagnostics", style: .plain, target: self, action: #selector(exportDiagnostics))
+      title: "Slippi", style: .plain, target: self, action: #selector(showSlippiMenu))
 
   }
   
@@ -26,7 +26,58 @@ class SettingsRootViewController : UITableViewController {
     }
   }
   
-  @objc private func exportDiagnostics() {
+  @objc private func showSlippiMenu() {
+    let defaults = UserDefaults.standard
+    let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
+    let menu = UIAlertController(title: "Slippi iOS V3", message: economy ?
+      "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
+      "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
+    menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in
+      defaults.set(!economy, forKey: "SlippiEconomyProfile")
+      let notice = UIAlertController(title: "Profile saved", message: "Restart the game to apply.", preferredStyle: .alert)
+      notice.addAction(UIAlertAction(title: "OK", style: .default))
+      self.present(notice, animated: true)
+    })
+    let precompile = defaults.bool(forKey: "SlippiPrecompileShaders")
+    menu.addAction(UIAlertAction(title: precompile ? "Disable shader precompile" : "Precompile shaders on boot", style: .default) { _ in
+      defaults.set(!precompile, forKey: "SlippiPrecompileShaders")
+    })
+    menu.addAction(UIAlertAction(title: "Diagnostics history", style: .default) { _ in self.showDiagnosticsHistory() })
+    menu.addAction(UIAlertAction(title: "Enable JIT with StikDebug (experimental)", style: .default) { _ in
+      guard let appID = Bundle.main.bundleIdentifier else { return }
+      var link = URLComponents()
+      link.scheme = "stikjit"
+      link.host = "enable-jit"
+      link.queryItems = [URLQueryItem(name: "bundle-id", value: appID)]
+      guard let url = link.url else { return }
+      let confirm = UIAlertController(title: "Experimental JIT shortcut", message: "Keep the loopback VPN connected. This shortcut may not work on all iOS versions or with every StikDebug script. You can still enable JIT manually.", preferredStyle: .alert)
+      confirm.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+      confirm.addAction(UIAlertAction(title: "Open StikDebug", style: .default) { _ in
+        UIApplication.shared.open(url, options: [:]) { success in
+          if !success {
+            let alert = UIAlertController(title: "StikDebug unavailable", message: "Open StikDebug manually and use your existing JIT setup.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            self.present(alert, animated: true)
+          }
+        }
+      })
+      self.present(confirm, animated: true)
+    })
+    menu.addAction(UIAlertAction(title: "Copy JIT shortcut URL", style: .default) { _ in
+      guard let appID = Bundle.main.bundleIdentifier else { return }
+      var link = URLComponents()
+      link.scheme = "stikjit"
+      link.host = "enable-jit"
+      link.queryItems = [URLQueryItem(name: "bundle-id", value: appID)]
+      UIPasteboard.general.string = link.url?.absoluteString
+    })
+    menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    menu.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+    present(menu, animated: true)
+  }
+
+  private func showDiagnosticsHistory() {
+    DolphinCoreService.flushSlippiDiagnostics()
     let dir = URL(fileURLWithPath: UserFolderUtil.getUserFolder()).appendingPathComponent("Diagnostics")
     let files = (try? FileManager.default.contentsOfDirectory(
       at: dir, includingPropertiesForKeys: [.contentModificationDateKey],
@@ -36,18 +87,34 @@ class SettingsRootViewController : UITableViewController {
       let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
       return a > b
     }
-    guard let latest = csv.first else {
+    guard !csv.isEmpty else {
       let alert = UIAlertController(title: "Diagnostics", message: "No diagnostic file available yet.", preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: "OK", style: .default))
       present(alert, animated: true)
       return
     }
-    // Generate a human-readable summary from one-second samples. Prefer online samples.
+    let menu = UIAlertController(title: "Diagnostics history", message: "Choose a session to export.", preferredStyle: .actionSheet)
+    let formatter = DateFormatter()
+    formatter.dateStyle = .short
+    formatter.timeStyle = .short
+    for (index, file) in csv.prefix(8).enumerated() {
+      let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      let label = (index == 0 ? "Latest - " : "") + formatter.string(from: date)
+      menu.addAction(UIAlertAction(title: label, style: .default) { _ in self.exportDiagnostics(file) })
+    }
+    menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    menu.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+    present(menu, animated: true)
+  }
+
+  private func exportDiagnostics(_ latest: URL) {
+    DolphinCoreService.flushSlippiDiagnostics()
+    // Support both V2 and V3 CSV formats.
     var items: [Any] = [latest]
     if let csvText = try? String(contentsOf: latest, encoding: .utf8) {
       let rows = csvText.split(whereSeparator: \.isNewline).dropFirst().map {
         $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-      }.filter { $0.count == 13 }
+      }.filter { $0.count >= 13 }
       let online = rows.filter { $0[6] == "1" }
       let selected = online.isEmpty ? rows : online
       let fps = selected.compactMap { Double($0[2]) }.filter { $0.isFinite }
@@ -60,6 +127,25 @@ class SettingsRootViewController : UITableViewController {
         guard let low = values.min(), let high = values.max() else { return "n/a" }
         return String(format: "min %.2f / avg %.2f / max %.2f", low, values.reduce(0, +) / Double(values.count), high)
       }
+      let extended = selected.filter { $0.count >= 20 }
+      let maxFrameGap = extended.compactMap { Double($0[13]) }.max()
+      let slow = extended.compactMap { Int($0[14]) }.reduce(0, +)
+      let verySlow = extended.compactMap { Int($0[15]) }.reduce(0, +)
+      let peakPing = extended.compactMap { Double($0[16]) }.max()
+      let battery = rows.filter { $0.count >= 20 }.compactMap { Double($0[17]) }
+      let batterySummary = battery.first.flatMap { first in battery.last.map { last in String(format: "%.1f%% -> %.1f%%", first, last) } } ?? "n/a"
+      var matchSummary = ""
+      let groups = Dictionary(grouping: online, by: { Int($0[9]) ?? 0 })
+      for number in groups.keys.sorted() {
+        guard let match = groups[number] else { continue }
+        let matchFPS = match.compactMap { Double($0[2]) }
+        let matchPing = match.compactMap { Double($0[7]) }
+        let matchStalls = match.compactMap { Int($0[10]) }.reduce(0, +)
+        let matchRollbacks = match.compactMap { Int($0[11]) }.reduce(0, +)
+        matchSummary += "\nMatch \(number): \(match.count) samples, FPS \(stats(matchFPS)), ping \(stats(matchPing)), stalls \(matchStalls), rollbacks \(matchRollbacks)"
+      }
+      let maxGapString = maxFrameGap.map { String(format: "%.2f ms", $0) } ?? "n/a"
+      let peakPingString = peakPing.map { String(format: "%.2f ms", $0) } ?? "n/a"
       let summary = """
       Slippi iOS diagnostics (one-second samples)
       Scope: \(online.isEmpty ? "offline" : "online")
@@ -70,6 +156,11 @@ class SettingsRootViewController : UITableViewController {
       Stall polls: \(stalls)
       Rollback loads: \(rollbacks)
       Missing savestates: \(missing)
+      Maximum render gap: \(maxGapString)
+      Render gaps over 25/50 ms: \(slow) / \(verySlow) (V3 samples: \(extended.count))
+      Peak ping: \(peakPingString)
+      Battery: \(batterySummary)
+      \(matchSummary)
       """
       let summaryURL = latest.deletingPathExtension().appendingPathExtension("txt")
       if (try? summary.write(to: summaryURL, atomically: true, encoding: .utf8)) != nil {
