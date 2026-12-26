@@ -248,7 +248,7 @@
 		F9FD173AA3C68BC3E49F3F0B /* Embed ExtensionKit Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
 			dstSubfolderSpec = 16;
 			files = (
 				85A4831D8CFD03DCC3FD8A02 /* JITEnabler.appex in Embed ExtensionKit Extensions */,

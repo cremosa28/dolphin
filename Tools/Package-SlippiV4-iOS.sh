@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+trap 'rc=$?; echo "Packaging failed at line $LINENO (status $rc): $BASH_COMMAND" >&2; exit "$rc"' ERR
+shopt -s nullglob
+die() { echo "Packaging error: $*" >&2; exit 1; }
+apps=(SlippiIOS.xcarchive/Products/Applications/*.app)
+if [ "${#apps[@]}" -ne 1 ]; then
+  find SlippiIOS.xcarchive/Products -maxdepth 4 -type d -name '*.app' -print || true
+  die "Expected exactly one iOS application, found ${#apps[@]}."
+fi
+app="${apps[0]}"
+echo "Archived app: $app"
+exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+archs=$(lipo -archs "$app/$exe")
+echo "App architectures: $archs"
+grep -qw arm64 <<< "$archs" || die "App has no arm64 slice."
+# Keep the ExtensionKit layout; do not move a misembedded .appex after the fact.
+echo "Archive extension and framework inventory:"
+find SlippiIOS.xcarchive/Products -maxdepth 8 -type d \( -name '*.appex' -o -name 'StikJIT.framework' \) -print
+helper="$app/Extensions/JITEnabler.appex"
+[ -d "$helper" ] || die "Missing embedded ExtensionKit helper at $helper. Verify Xcode EXTENSIONS_FOLDER_PATH and the Embed ExtensionKit Extensions phase."
+plutil -lint "$helper/Info.plist"
+appid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+helperid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$helper/Info.plist")
+[ "$helperid" = "$appid.JITEnabler" ] || die "Unexpected helper bundle identifier: $helperid (host: $appid)."
+helperexe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$helper/Info.plist")
+helperarchs=$(lipo -archs "$helper/$helperexe")
+echo "Helper architectures: $helperarchs"
+grep -qw arm64 <<< "$helperarchs" || die "Helper has no arm64 slice."
+framework="$helper/Frameworks/StikJIT.framework/StikJIT"
+[ -s "$framework" ] || die "StikJIT binary not found at $framework."
+fwarchs=$(lipo -archs "$framework")
+echo "StikJIT architectures: $fwarchs"
+grep -qw arm64 <<< "$fwarchs" || die "StikJIT framework has no arm64 slice."
+[ ! -e Payload ] || die "Payload already exists; refusing to mix stale app files."
+mkdir Payload
+cp -R "$app" Payload/
+ipa=Slippi-iOS-V4-study-unsigned.ipa
+ditto -c -k --keepParent Payload "$ipa"
+unzip -tq "$ipa"
+echo "IPA packaged successfully: $ipa"
