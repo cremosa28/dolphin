@@ -57,4 +57,26 @@ fi
 # Xcode exports the iPhone SDK globally; Cargo also builds native macOS tools.
 # CMake/Ninja C and C++ target commands already specify their iOS sysroot.
 unset SDKROOT
+if [ "$PLATFORM_NAME" = "iphoneos" ]; then
+    # Resolve SDKs independently of the Xcode iPhone build environment.
+    SLIPPI_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+    SLIPPI_IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+    SLIPPI_MACOS_CLANG="$(xcrun --sdk macosx --find clang)"
+    SLIPPI_IOS_CLANG="$(xcrun --sdk iphoneos --find clang)"
+    export SLIPPI_MACOS_SDK SLIPPI_IOS_SDK SLIPPI_MACOS_CLANG SLIPPI_IOS_CLANG
+    test -d "$SLIPPI_MACOS_SDK/usr/lib"
+    test -d "$SLIPPI_IOS_SDK/usr/lib"
+    echo "Slippi Rust macOS SDK: $SLIPPI_MACOS_SDK"
+    echo "Slippi Rust iOS SDK: $SLIPPI_IOS_SDK"
+    export RUSTC_WRAPPER="$REPO_ROOT_DIR/Source/iOS/App/Project/Scripts/SlippiRustSDK.sh"
+    chmod +x "$RUSTC_WRAPPER"
+    # Test native linking and cross-compilation before building the full core.
+    probe="$CMAKE_BUILD_DIR/.slippi-sdk-probe"
+    mkdir -p "$probe/src"
+    printf '[package]\nname = "slippi_sdk_probe"\nversion = "0.0.0"\nedition = "2021"\n[lib]\ncrate-type = ["staticlib"]\n[workspace]\n' > "$probe/Cargo.toml"
+    printf 'fn main() {}\n' > "$probe/build.rs"
+    printf 'pub fn sdk_probe() -> u32 { 1 }\n' > "$probe/src/lib.rs"
+    cargo build --offline --manifest-path "$probe/Cargo.toml" --target aarch64-apple-ios --target-dir "$probe/target"
+    echo "Slippi Rust native/iOS SDK preflight passed"
+fi
 ninja
