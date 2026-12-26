@@ -40,7 +40,15 @@ endif()
 
 # Only import the ffi crate. Without CRATES, Corrosion builds every binary in the workspace (e.g.
 # the slippi-hsd dev tool) into the runtime output directory, which then gets packaged unsigned.
-corrosion_import_crate(MANIFEST_PATH ${CMAKE_SOURCE_DIR}/Externals/SlippiRustExtensions/Cargo.toml ${RUST_FEATURES} CRATES slippi_rust_extensions)
+if(IOS)
+  corrosion_import_crate(
+    MANIFEST_PATH ${CMAKE_SOURCE_DIR}/Externals/SlippiRustExtensions/Cargo.toml
+    NO_DEFAULT_FEATURES FEATURES mainline
+    CRATE_TYPES staticlib
+    CRATES slippi_rust_extensions)
+else()
+  corrosion_import_crate(MANIFEST_PATH ${CMAKE_SOURCE_DIR}/Externals/SlippiRustExtensions/Cargo.toml ${RUST_FEATURES} CRATES slippi_rust_extensions)
+endif()
 # slippi change: end
 
 if (APPLE AND ENABLE_QT)

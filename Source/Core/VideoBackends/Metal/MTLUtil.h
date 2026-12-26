@@ -3,16 +3,19 @@
 
 #pragma once
 
+#ifndef IPHONEOS
 #include <AppKit/NSScreen.h>
+#endif
+
 #include <Metal/Metal.h>
 
 #include <vector>
 
+#include "VideoBackends/Metal/MRCHelpers.h"
+
 #include "VideoCommon/AbstractShader.h"
 #include "VideoCommon/TextureConfig.h"
 #include "VideoCommon/VideoConfig.h"
-
-#include "VideoBackends/Metal/MRCHelpers.h"
 
 namespace Metal
 {

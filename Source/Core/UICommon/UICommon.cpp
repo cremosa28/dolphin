@@ -43,13 +43,13 @@
 #include "Core/IOS/STM/STM.h"
 #include "Core/Slippi/SlippiSpectate.h"
 #include "Core/System.h"
+#include "Core/USBUtils.h"
 #include "Core/WiiRoot.h"
 
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/GCAdapter.h"
 
 #include "UICommon/DiscordPresence.h"
-#include "UICommon/USBUtils.h"
 
 #include "VideoCommon/VideoBackendBase.h"
 #include "VideoCommon/VideoConfig.h"
@@ -58,7 +58,7 @@
 #include "UICommon/DBusUtils.h"
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(IPHONEOS)
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #endif
 
@@ -132,7 +132,7 @@ void Init()
   Core::RestoreWiiSettings(Core::RestoreReason::CrashRecovery);
 
   Config::Init();
-  const auto config_changed_callback = []() {
+  const auto config_changed_callback = [] {
     InitCustomPaths();
     RefreshConfig();
   };
@@ -541,7 +541,7 @@ void InhibitScreenSaver(bool inhibit)
                           (inhibit ? (ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) : 0));
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(IPHONEOS)
   static IOPMAssertionID s_power_assertion = kIOPMNullAssertionID;
   if (inhibit)
   {

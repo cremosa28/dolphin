@@ -21,8 +21,11 @@
 #ifdef HAVE_X11
 #define CIFACE_USE_XLIB
 #endif
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(IPHONEOS)
 #define CIFACE_USE_OSX
+#endif
+#ifdef IPHONEOS
+#define CIFACE_USE_IOS
 #endif
 #if defined(HAVE_LIBEVDEV) && defined(HAVE_LIBUDEV)
 #define CIFACE_USE_EVDEV
@@ -31,7 +34,7 @@
 #define CIFACE_USE_PIPES
 #endif
 #define CIFACE_USE_DUALSHOCKUDPCLIENT
-#if defined(HAVE_SDL2)
+#if defined(HAVE_SDL3)
 #define CIFACE_USE_SDL
 #endif
 #if defined(HAVE_HIDAPI)

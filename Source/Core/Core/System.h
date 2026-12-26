@@ -108,8 +108,8 @@ class SystemTimersManager;
 }
 namespace VideoCommon
 {
-class CustomAssetLoader;
-}
+class CustomResourceManager;
+}  // namespace VideoCommon
 namespace VideoInterface
 {
 class VideoInterfaceManager;
@@ -130,11 +130,7 @@ public:
   System& operator=(System&&) = delete;
 
   // Intermediate instance accessor until global state is eliminated.
-  static System& GetInstance()
-  {
-    static System instance;
-    return instance;
-  }
+  static System& GetInstance();
 
   void Initialize();
 
@@ -197,7 +193,7 @@ public:
   VertexShaderManager& GetVertexShaderManager() const;
   XFStateManager& GetXFStateManager() const;
   VideoInterface::VideoInterfaceManager& GetVideoInterface() const;
-  VideoCommon::CustomAssetLoader& GetCustomAssetLoader() const;
+  VideoCommon::CustomResourceManager& GetCustomResourceManager() const;
 
 private:
   System();

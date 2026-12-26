@@ -83,6 +83,15 @@ if(WIN32)
   )
 endif()
 
+if(IOS)
+  target_sources(audiocommon PRIVATE
+    CoreAudioSoundStream.cpp
+    CoreAudioSoundStream.h
+  )
+
+  target_link_libraries(audiocommon PRIVATE ${AUDIOTOOLBOX_LIBRARY})
+endif()
+
 target_link_libraries(audiocommon
 PUBLIC
   common

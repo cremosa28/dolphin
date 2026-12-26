@@ -108,7 +108,7 @@ if(WIN32)
     ControllerInterface/ForceFeedback/ForceFeedbackDevice.cpp
     ControllerInterface/ForceFeedback/ForceFeedbackDevice.h
   )
-elseif(APPLE)
+elseif(APPLE AND NOT IOS)
   target_sources(inputcommon PRIVATE
     ControllerInterface/Quartz/Quartz.h
     ControllerInterface/Quartz/Quartz.mm
@@ -120,6 +120,31 @@ elseif(APPLE)
     ${CARBON_LIBRARY}
     ${COCOA_LIBRARY}
     ${FORCEFEEDBACK_LIBRARY}
+  )
+  target_compile_options(inputcommon PRIVATE
+    -fobjc-arc
+  )
+elseif(IOS)
+  target_sources(inputcommon PRIVATE
+    ControllerInterface/iOS/ButtonType.h
+    ControllerInterface/iOS/MFiController.h
+    ControllerInterface/iOS/MFiController.mm
+    ControllerInterface/iOS/MFiControllerScanner.h
+    ControllerInterface/iOS/MFiControllerScanner.mm
+    ControllerInterface/iOS/MFiKeyboard.h
+    ControllerInterface/iOS/MFiKeyboard.mm
+    ControllerInterface/iOS/Motor.h
+    ControllerInterface/iOS/Motor.mm
+    ControllerInterface/iOS/iOS.h
+    ControllerInterface/iOS/iOS.mm
+    ControllerInterface/iOS/StateManager.h
+    ControllerInterface/iOS/StateManager.cpp
+    ControllerInterface/iOS/Touchscreen.h
+    ControllerInterface/iOS/Touchscreen.mm
+  )
+  target_link_libraries(inputcommon PRIVATE
+    ${COREHAPTICS_LIBRARY}
+    ${GAMECONTROLLER_LIBRARY}
   )
   target_compile_options(inputcommon PRIVATE
     -fobjc-arc
@@ -144,7 +169,7 @@ elseif(ANDROID)
   )
 endif()
 
-if(NOT ANDROID)
+if(TARGET LibUSB::LibUSB)
   target_link_libraries(inputcommon PUBLIC LibUSB::LibUSB)
 endif()
 
@@ -180,8 +205,8 @@ if(ENABLE_SDL)
     ControllerInterface/SDL/SDLGamepad.cpp
     ControllerInterface/SDL/SDLGamepad.h
   )
-  target_link_libraries(inputcommon PRIVATE SDL2::SDL2)
-  target_compile_definitions(inputcommon PUBLIC HAVE_SDL2=1)
+  target_link_libraries(inputcommon PRIVATE SDL3::SDL3)
+  target_compile_definitions(inputcommon PUBLIC HAVE_SDL3=1)
 endif()
 
 if(MSVC)

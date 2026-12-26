@@ -89,7 +89,7 @@ if(NOT WIN32 AND NOT APPLE AND NOT HAIKU)
   option(ENABLE_EGL "Enables EGL OpenGL Interface" ON)
 endif()
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT IOS)
   option(ENABLE_CLI_TOOL "Enable dolphin-tool, a CLI-based utility for functions such as managing disc images" OFF)
 endif()
 
@@ -143,14 +143,16 @@ if(WIN32)
   option(RC_CLIENT_SUPPORTS_RAINTEGRATION "Enables RetroAchievements developer tools" ON)
 endif()
 
-# Enable SDL by default on operating systems that aren't Android.
-if(NOT ANDROID)
+# Enable SDL by default on operating systems that aren't Android or iOS
+if(NOT ANDROID AND NOT IOS)
   option(ENABLE_SDL "Enables SDL as a generic controller backend" ON)
 else()
   option(ENABLE_SDL "Enables SDL as a generic controller backend" OFF)
 endif()
 
 if(APPLE)
+  enable_language(OBJC)
+  enable_language(OBJCXX)
   option(MACOS_USE_DEFAULT_SEARCH_PATH "Don't prioritize system library paths" OFF)
   option(SKIP_POSTPROCESS_BUNDLE "Skip postprocessing bundle for redistributability" OFF)
   # Enable adhoc code signing by default (otherwise makefile builds on ARM will not work)
@@ -336,8 +338,10 @@ else()
   check_and_add_flag(NO_STRICT_ALIASING -fno-strict-aliasing)
   check_and_add_flag(NO_EXCEPTIONS -fno-exceptions)
 
-  check_and_add_flag(VISIBILITY_INLINES_HIDDEN -fvisibility-inlines-hidden)
-  check_and_add_flag(VISIBILITY_HIDDEN -fvisibility=hidden)
+  if (NOT IOS)
+    check_and_add_flag(VISIBILITY_INLINES_HIDDEN -fvisibility-inlines-hidden)
+    check_and_add_flag(VISIBILITY_HIDDEN -fvisibility=hidden)
+  endif()
 
   check_and_add_flag(FOMIT_FRAME_POINTER -fomit-frame-pointer NO_DEBINFO_ONLY)
 
@@ -489,6 +493,39 @@ if(ANDROID)
   SET(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 endif()
 
+if(IOS)
+  message(STATUS "Building for iOS")
+  add_definitions(-DIPHONEOS)
+
+  set(USE_UPNP 0)
+  set(ENABLE_NOGUI 0)
+  set(ENABLE_QT 0)
+  set(ENABLE_AUTOUPDATE 0)
+  set(ENABLE_CUBEB 0)
+  set(USE_DISCORD_PRESENCE 0)
+
+  # We are cross compiling, search only the toolchain for libraries and includes
+  SET(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+  SET(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+  SET(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+  SET(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+  # Set FMT_EXCEPTIONS = 0, for consistency with -fno-exceptions earlier.
+  # If we set only -fno-exceptions, fmt fails to compile when included from
+  # Objective-C++ because fmt tries try to use throw because __EXCEPTIONS is defined.
+  add_definitions(-DFMT_EXCEPTIONS=0)
+
+  find_library(AUDIOTOOLBOX_LIBRARY AudioToolbox)
+  find_library(COREFOUNDATION_LIBRARY CoreFoundation)
+  find_library(COREHAPTICS_LIBRARY CoreHaptics)
+  find_library(FOUNDATION_LIBRARY Foundation)
+  find_library(GAMECONTROLLER_LIBRARY GameController)
+
+  set(USE_SHARED_LIBPNG OFF)
+
+  add_subdirectory(Externals/lwmem)
+endif()
+
 if(ENABLE_HEADLESS)
   message(STATUS "Enabling Headless! Disabling GUI.")
   set(ENABLE_QT 0)
@@ -621,7 +658,7 @@ if(UNIX)
 endif()
 
 if(ENABLE_SDL)
-  dolphin_find_optional_system_library(SDL2 Externals/SDL 2.30.9)
+  dolphin_find_optional_system_library(SDL3 Externals/SDL 3.2.0)
 endif()
 
 if(ENABLE_ANALYTICS)
@@ -631,6 +668,17 @@ endif()
 
 # slippi change
 message("Using static Corrosion from Externals for Rust linking support")
+if(IOS)
+  if(PLATFORM STREQUAL "OS64")
+    set(Rust_CARGO_TARGET "aarch64-apple-ios" CACHE STRING "iOS Rust target" FORCE)
+  elseif(PLATFORM STREQUAL "SIMULATORARM64")
+    set(Rust_CARGO_TARGET "aarch64-apple-ios-sim" CACHE STRING "iOS Rust target" FORCE)
+  elseif(PLATFORM STREQUAL "SIMULATOR64")
+    set(Rust_CARGO_TARGET "x86_64-apple-ios" CACHE STRING "iOS Rust target" FORCE)
+  else()
+    message(FATAL_ERROR "Slippi iOS: unsupported Apple platform: ${PLATFORM}")
+  endif()
+endif()
 add_subdirectory(Externals/corrosion)
 # Copy Rust DLLs
 if (WIN32)
@@ -709,7 +757,7 @@ add_subdirectory(Externals/tinygltf)
 if(ENABLE_VULKAN)
   add_definitions(-DHAS_VULKAN)
 
-  if(APPLE AND USE_BUNDLED_MOLTENVK)
+  if(APPLE AND NOT IOS AND USE_BUNDLED_MOLTENVK)
     add_subdirectory(Externals/MoltenVK)
   endif()
 
@@ -719,8 +767,8 @@ if(ENABLE_VULKAN)
   endif()
 endif()
 
-if(NOT WIN32 OR (NOT (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")))
-  # OpenGL is available on all platforms except windows-arm64
+if (NOT (WIN32 AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64") AND NOT IOS)
+  # OpenGL is available on all platforms except windows-arm64 and iOS
   add_definitions(-DHAS_OPENGL)
 endif()
 
@@ -740,8 +788,8 @@ dolphin_find_optional_system_library_pkgconfig(ZSTD libzstd>=1.4.0 zstd::zstd Ex
 
 dolphin_find_optional_system_library_pkgconfig(ZLIB zlib>=1.3.1 ZLIB::ZLIB Externals/zlib-ng)
 
-dolphin_find_optional_system_library_pkgconfig(MINIZIP
-  "minizip>=4.0.4" minizip::minizip Externals/minizip-ng
+dolphin_find_optional_system_library_pkgconfig(minizip-ng
+  "minizip-ng>=4.0.4" minizip-ng::minizip-ng Externals/minizip-ng
 )
 
 dolphin_find_optional_system_library(LZO Externals/LZO)
@@ -766,7 +814,7 @@ if(ENABLE_CUBEB)
   add_definitions(-DHAVE_CUBEB)
 endif()
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT IOS)
   dolphin_find_optional_system_library_pkgconfig(
     LibUSB libusb-1.0 LibUSB::LibUSB Externals/libusb
   )
@@ -791,7 +839,7 @@ else()
   add_subdirectory(Externals/libiconv-1.14 EXCLUDE_FROM_ALL)
 endif()
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT IOS)
   dolphin_find_optional_system_library(HIDAPI Externals/hidapi)
 endif()
 
@@ -832,6 +880,8 @@ add_subdirectory(Externals/FatFs)
 if (USE_RETRO_ACHIEVEMENTS)
 	add_subdirectory(Externals/rcheevos)
 endif()
+
+add_subdirectory(Externals/watcher)
 
 ########################################
 # Pre-build events: Define configuration variables and write SCM info header

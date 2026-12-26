@@ -137,7 +137,7 @@ public:
   static constexpr const char* SIDEWAYS_OPTION = "Sideways Wiimote";
 
   explicit Wiimote(unsigned int index);
-  ~Wiimote();
+  ~Wiimote() override;
 
   std::string GetName() const override;
 
@@ -178,6 +178,8 @@ public:
   static Common::Vec3
   OverrideVec3(const ControllerEmu::ControlGroup* control_group, Common::Vec3 vec,
                const ControllerEmu::InputOverrideFunction& input_override_function);
+  
+  bool IsSideways() const;
 
 private:
   // Used only for error generation:
@@ -240,7 +242,6 @@ private:
 
   void SendAck(WiimoteCommon::OutputReportID rpt_id, WiimoteCommon::ErrorCode err);
 
-  bool IsSideways() const;
   bool IsUpright() const;
 
   Extension* GetActiveExtension() const;

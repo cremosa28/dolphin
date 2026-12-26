@@ -9,6 +9,8 @@
 
 #include <curl/curl.h>
 
+#include "Common/CommonPaths.h"
+#include "Common/FileUtil.h"
 #include "Common/Logging/Log.h"
 #include "Common/ScopeGuard.h"
 #include "Common/StringUtil.h"
@@ -147,6 +149,9 @@ HttpRequest::Impl::Impl(std::chrono::milliseconds timeout_ms, ProgressCallback c
       m_curl.get(), CURLOPT_LOW_SPEED_TIME,
       static_cast<long>(std::chrono::duration_cast<std::chrono::seconds>(timeout_ms).count()));
   curl_easy_setopt(m_curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1);
+#ifdef IPHONEOS
+  curl_easy_setopt(m_curl.get(), CURLOPT_CAINFO, (File::GetBundleDirectory() + DIR_SEP + "cacert.pem").c_str());
+#endif
 }
 
 bool HttpRequest::Impl::IsValid() const

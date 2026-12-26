@@ -18,6 +18,9 @@
 #ifdef CIFACE_USE_OSX
 #include "InputCommon/ControllerInterface/Quartz/Quartz.h"
 #endif
+#ifdef CIFACE_USE_IOS
+#include "InputCommon/ControllerInterface/iOS/iOS.h"
+#endif
 #ifdef CIFACE_USE_SDL
 #include "InputCommon/ControllerInterface/SDL/SDL.h"
 #endif
@@ -67,6 +70,9 @@ void ControllerInterface::Initialize(const WindowSystemInfo& wsi)
 #endif
 #ifdef CIFACE_USE_OSX
   m_input_backends.emplace_back(ciface::Quartz::CreateInputBackend(this));
+#endif
+#ifdef CIFACE_USE_IOS
+  m_input_backends.emplace_back(ciface::iOS::CreateInputBackend(this));
 #endif
 #ifdef CIFACE_USE_SDL
   m_input_backends.emplace_back(ciface::SDL::CreateInputBackend(this));

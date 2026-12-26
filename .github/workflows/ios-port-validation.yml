@@ -1,0 +1,64 @@
+name: iOS port - unsigned compile validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: "1.88.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          brew install cmake ninja bartycrouch
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component rustc-dev --target aarch64-apple-ios
+          python3 -m venv "$RUNNER_TEMP/ios-build-venv"
+          "$RUNNER_TEMP/ios-build-venv/bin/python" -m pip install polib
+          echo "$RUNNER_TEMP/ios-build-venv/bin" >> "$GITHUB_PATH"
+      - name: Compile non-jailbroken iOS target without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/slippi-ios-build"
+          xcodebuild archive \
+            -project Source/iOS/App/DolphiniOS.xcodeproj \
+            -derivedDataPath "$RUNNER_TEMP/slippi-ios-build/DerivedData" \
+            -archivePath "$RUNNER_TEMP/slippi-ios-build/SlippiIOS.xcarchive" \
+            -configuration "Release (Non-Jailbroken)" \
+            -scheme "DiOS (NJB)" \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
+            DOL_BUILD_SOURCE=development \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee "$RUNNER_TEMP/slippi-ios-build/build.log"
+      - name: Package unsigned emulator app (no game image)
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/slippi-ios-build"
+          mkdir Payload
+          cp -R "SlippiIOS.xcarchive/Products/Applications/DolphiniOS.app" Payload/
+          ditto -c -k --keepParent Payload Slippi-iOS-unsigned.ipa
+      - name: Upload compilation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: "${{ runner.temp }}/slippi-ios-build/build.log"
+          if-no-files-found: warn
+      - name: Upload unsigned IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slippi-ios-unsigned
+          path: "${{ runner.temp }}/slippi-ios-build/Slippi-iOS-unsigned.ipa"
+          if-no-files-found: error

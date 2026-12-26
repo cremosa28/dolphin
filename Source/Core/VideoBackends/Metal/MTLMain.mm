@@ -56,6 +56,7 @@ static bool WindowSystemTypeSupportsMetal(WindowSystemType type)
   switch (type)
   {
   case WindowSystemType::MacOS:
+  case WindowSystemType::iOS:
   case WindowSystemType::Headless:
     return true;
   default:

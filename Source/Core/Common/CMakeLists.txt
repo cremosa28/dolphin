@@ -66,6 +66,8 @@ add_library(common
   FatFsUtil.h
   FileSearch.cpp
   FileSearch.h
+  FilesystemWatcher.cpp
+  FilesystemWatcher.h
   FileUtil.cpp
   FileUtil.h
   FixedSizeQueue.h
@@ -178,7 +180,7 @@ PUBLIC
   enet::enet
   fmt::fmt
   MbedTLS::mbedtls
-  minizip::minizip
+  minizip-ng::minizip-ng
   sfml-network
   slippi_rust_extensions
 
@@ -187,6 +189,7 @@ PRIVATE
   FatFs
   Iconv::Iconv
   spng::spng
+  watcher
   ${VTUNE_LIBRARIES}
 )
 
@@ -234,6 +237,17 @@ elseif(WIN32)
     LdrWatcher.h
     Logging/ConsoleListenerWin.cpp
     MemArenaWin.cpp
+  )
+elseif(IOS)
+  target_sources(common PRIVATE
+    Logging/ConsoleListenerNix.cpp
+    JITMemoryTracker.h
+    JITMemoryTracker.cpp
+    MemArenaDarwin.cpp
+    MemoryUtil_iOS_Legacy.cpp
+    MemoryUtil_iOS_LuckNoTXM.cpp
+    MemoryUtil_iOS_LuckTXM.cpp
+    MemoryUtil_iOS.cpp
   )
 elseif(APPLE)
   target_sources(common PRIVATE
@@ -309,9 +323,11 @@ if(WIN32)
     CompatPatches.cpp
     GL/GLInterface/WGL.cpp
     GL/GLInterface/WGL.h
+    WindowsDevice.cpp
+    WindowsDevice.h
     WindowsRegistry.cpp
   )
-elseif(APPLE)
+elseif(APPLE AND NOT IOS)
   target_sources(common PRIVATE
     GL/GLInterface/AGL.h
     GL/GLInterface/AGL.mm
@@ -372,7 +388,7 @@ if(ENABLE_LLVM)
   endif()
 endif()
 
-if(UNIX)
+if(UNIX AND NOT IOS)
   # Posix networking code needs to be fixed for Windows
   add_executable(traversal_server TraversalServer.cpp)
   target_link_libraries(traversal_server PRIVATE common fmt::fmt)
@@ -397,4 +413,8 @@ endif()
 if(MSVC)
   # Add precompiled header
   target_link_libraries(common PRIVATE use_pch)
+endif()
+
+if(IOS)
+  target_link_libraries(common PRIVATE lwmem)
 endif()
