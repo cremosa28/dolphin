@@ -33,6 +33,9 @@
 #include "Core/NetPlayClient.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/Slippi/SlippiMatchmaking.h"
+#ifdef IPHONEOS
+#include "Core/Slippi/SlippiIOSDiagnostics.h"
+#endif
 
 // SlippiTODO: should we remove this import for netplay build?? ifdef?
 #include "Core/Slippi/SlippiPlayback.h"
@@ -1353,6 +1356,17 @@ void CEXISlippi::handleMatchQuality(s32 frame, bool is_stall)
   info.is_stall = is_stall;
   info.latest_remote_frame = pad->latest_frame;
   info.ping_us = slippi_netplay->GetPingUs(0);
+#ifdef IPHONEOS
+  using namespace SlippiIOSDiagnostics;
+  ping_us.store(info.ping_us, std::memory_order_relaxed);
+  const auto prevFrame = online_frame.exchange(frame, std::memory_order_relaxed);
+  const auto tick = NowUs();
+  if (frame == 1 && (prevFrame != 1 || tick - last_online_us.load(std::memory_order_relaxed) > 2000000))
+    match_number.fetch_add(1, std::memory_order_relaxed);
+  if (is_stall)
+    stalls.fetch_add(1, std::memory_order_relaxed);
+  last_online_us.store(tick, std::memory_order_release);
+#endif
   if (!slprs_match_quality_on_frame(info))
     return;
 
@@ -1868,6 +1882,10 @@ void CEXISlippi::handleLoadSavestate(u8* payload)
   if (!active_savestates.count(frame))
   {
     // This savestate does not exist... uhhh? What do we do?
+#ifdef IPHONEOS
+    if (!isDisconnected())
+      SlippiIOSDiagnostics::missing_states.fetch_add(1, std::memory_order_relaxed);
+#endif
     ERROR_LOG_FMT(SLIPPI_ONLINE, "SLIPPI ONLINE: Savestate for frame {} does not exist.", frame);
     return;
   }
@@ -1889,6 +1907,10 @@ void CEXISlippi::handleLoadSavestate(u8* payload)
 
   // Load savestate
   active_savestates[frame]->Load(blocks);
+#ifdef IPHONEOS
+  if (!isDisconnected())
+    SlippiIOSDiagnostics::rollback_loads.fetch_add(1, std::memory_order_relaxed);
+#endif
 
   // Move all active savestates to available
   for (auto it = active_savestates.begin(); it != active_savestates.end(); ++it)

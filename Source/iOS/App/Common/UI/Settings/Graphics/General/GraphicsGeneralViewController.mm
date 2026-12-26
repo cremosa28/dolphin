@@ -57,6 +57,9 @@
     case AspectMode::ForceWide:
       aspectRatio = @"Force 16:9";
       break;
+    case AspectMode::ForceMelee:
+      aspectRatio = @"Melee (73:60)";
+      break;
     case AspectMode::Stretch:
       aspectRatio = @"Stretch to Window";
       break;

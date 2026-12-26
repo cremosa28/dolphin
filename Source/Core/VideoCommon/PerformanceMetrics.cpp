@@ -3,6 +3,10 @@
 
 #include "VideoCommon/PerformanceMetrics.h"
 
+#ifdef IPHONEOS
+#include "Core/Slippi/SlippiIOSDiagnostics.h"
+#endif
+
 #include <algorithm>
 
 #include <imgui.h>
@@ -12,6 +16,21 @@
 #include "VideoCommon/VideoConfig.h"
 
 PerformanceMetrics g_perf_metrics;
+
+#ifdef IPHONEOS
+namespace SlippiIOSDiagnostics
+{
+std::atomic<std::uint64_t> rendered_frames{0};
+std::atomic<std::uint64_t> vblanks{0};
+std::atomic<std::uint64_t> stalls{0};
+std::atomic<std::uint64_t> rollback_loads{0};
+std::atomic<std::uint64_t> missing_states{0};
+std::atomic<std::uint64_t> last_online_us{0};
+std::atomic<std::uint64_t> ping_us{0};
+std::atomic<std::int32_t> online_frame{0};
+std::atomic<std::uint64_t> match_number{0};
+}
+#endif
 
 void PerformanceMetrics::Reset()
 {
@@ -28,11 +47,17 @@ void PerformanceMetrics::Reset()
 void PerformanceMetrics::CountFrame()
 {
   m_fps_counter.Count();
+#ifdef IPHONEOS
+  SlippiIOSDiagnostics::rendered_frames.fetch_add(1, std::memory_order_relaxed);
+#endif
 }
 
 void PerformanceMetrics::CountVBlank()
 {
   m_vps_counter.Count();
+#ifdef IPHONEOS
+  SlippiIOSDiagnostics::vblanks.fetch_add(1, std::memory_order_relaxed);
+#endif
 }
 
 void PerformanceMetrics::OnEmulationStateChanged([[maybe_unused]] Core::State state)
