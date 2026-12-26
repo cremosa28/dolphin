@@ -50,6 +50,26 @@ cd "$CMAKE_BUILD_DIR"
 # Preserve upstream desktop cdylib; enable static linkage for the iOS build.
 python3 "$REPO_ROOT_DIR/Source/iOS/App/Project/Scripts/PrepareSlippiRust.py" "$REPO_ROOT_DIR"
 
+if [ "$PLATFORM_NAME" = "iphoneos" ]; then
+    # The pinned fmt chrono formatter uses a consteval construct rejected by newer Clang.
+    python3 "$REPO_ROOT_DIR/Source/iOS/App/Project/Scripts/PrepareSlippiFmt.py" "$REPO_ROOT_DIR"
+    # Exercise each chrono formatter form before starting the expensive core build.
+    xcrun --sdk iphoneos clang++ -target "arm64-apple-ios${PLATFORM_DEPLOYMENT_TARGET}" \
+        -std=c++20 -DFMT_EXCEPTIONS=0 -fno-exceptions \
+        -I"$REPO_ROOT_DIR/Externals/fmt/fmt/include" -x c++ -fsyntax-only - <<'CPP'
+#include <chrono>
+#include <fmt/chrono.h>
+#include <fmt/format.h>
+void fmt_chrono_probe(std::tm time, std::chrono::system_clock::time_point now)
+{
+    (void)fmt::format("{}_{:%Y-%m-%d_%H-%M-%S}", "audio", time);
+    (void)fmt::format("{:%M:%S}", std::chrono::floor<std::chrono::seconds>(now));
+    (void)fmt::format("{:%S}", std::chrono::duration<double>{1.25});
+}
+CPP
+    echo "Slippi fmt chrono iOS preflight passed"
+fi
+
 if [ ! -f "$CMAKE_BUILD_DIR/build.ninja" ]; then
   cmake "$REPO_ROOT_DIR" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT_DIR/Externals/ios-cmake/ios.toolchain.cmake" -DPLATFORM=$PLATFORM -DDEPLOYMENT_TARGET=$PLATFORM_DEPLOYMENT_TARGET -DENABLE_VISIBILITY=ON -DENABLE_BITCODE=OFF -DENABLE_ARC=ON -DCMAKE_BUILD_TYPE=$DOL_CORE_BUILD_TARGET -DCMAKE_CXX_FLAGS="-fPIC" -DIOS=ON -DENABLE_ANALYTICS=NO -DUSE_SYSTEM_LIBS=OFF -DENABLE_TESTS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 fi
