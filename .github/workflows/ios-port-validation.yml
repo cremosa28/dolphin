@@ -11,8 +11,17 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.88.0"
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Fetch iOS build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r path; do
+            case "$path" in
+              Externals/Qt|Externals/FFmpeg-bin) continue ;;
+            esac
+            git submodule update --init --recursive --depth 1 -- "$path"
+          done < <(git config --file .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2-)
+          df -h .
       - name: Toolchain
         shell: bash
         run: |
