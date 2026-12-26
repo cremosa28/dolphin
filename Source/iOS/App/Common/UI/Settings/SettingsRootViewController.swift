@@ -29,7 +29,7 @@ class SettingsRootViewController : UITableViewController {
   @objc private func showSlippiMenu() {
     let defaults = UserDefaults.standard
     let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
-    let menu = UIAlertController(title: "Slippi iOS V4.1 (study)", message: economy ?
+    let menu = UIAlertController(title: "Slippi iOS V4.2 (study)", message: economy ?
       "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
       "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
     menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in

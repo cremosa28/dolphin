@@ -33,13 +33,13 @@ final class SlippiJITHelperProbe {
     let frameworkPresent = FileManager.default.fileExists(atPath: framework.path)
     let attributes = helper?.infoDictionary?["EXAppExtensionAttributes"]
     let attributesText = attributes.map { String(describing: $0) } ?? ""
-    let binding = attributesText.contains(bindingHostID) ? "original host" :
-      (attributesText.contains(host) ? "installed host" : "not identified")
+    // This is a textual metadata observation, not an entitlement or registration test.
+    let binding = attributesText.contains(host + ".SlippiJITHelper") || attributesText.contains(bindingHostID + ".SlippiJITHelper") ? "qualified point found (textual check)" : "qualified point not identified"
     return """
-    V4.1 extension installation report (read-only)
+    V4.2 extension installation report (read-only)
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
-    Host unchanged by signing: \(host == bindingHostID ? "yes" : "no")
+    Installed host matches expected binding: \(host == bindingHostID ? "yes" : "no")
     Extension point inventory: \(definitionDescription)
     Embedded helper: \(helperPresent ? "present" : "missing")
     Installed helper: \(helperID)

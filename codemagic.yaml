@@ -3,12 +3,41 @@ workflows:
     name: Slippi iOS - unsigned compile validation
     instance_type: mac_mini_m2
     max_build_duration: 90
+    inputs:
+      signedHostID:
+        description: Expected installed app bundle identifier (from the V4.1 helper report)
+        type: string
     environment:
       xcode: latest
       vars:
+        SLIPPI_EXPECTED_HOST_ID: ${{ inputs.signedHostID }}
         RUSTUP_TOOLCHAIN: "1.88.0"
         HOMEBREW_NO_AUTO_UPDATE: "1"
     scripts:
+      - name: Prepare expected host binding (V4.2)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          # Generate the matching static binding in the disposable CI checkout only.
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          base = "org.local.slippiios.DolphiniOS-njb"
+          host = os.environ.get("SLIPPI_EXPECTED_HOST_ID", "")
+          if not re.fullmatch(re.escape(base) + r"(?:\.[A-Z0-9]{10})?", host):
+              raise SystemExit("Invalid expected host identifier. Copy the full installed host from the V4.1 report.")
+          files = {
+              "Source/iOS/App/Common/Jit/JitManager+StikJIT.swift": f'static let bindingHostID = "{base}"',
+              "Source/iOS/App/Common/Jit/JITEnablerExtension/JITEnablerRequestHandler.swift": f'AppExtensionPoint.Identifier(host: "{base}",',
+          }
+          for name, old in files.items():
+              path = Path(name)
+              source = path.read_text(encoding="utf-8")
+              if source.count(old) != 1:
+                  raise SystemExit(f"Unexpected binding source: {name}")
+              path.write_text(source.replace(old, old.replace(base, host)), encoding="utf-8")
+          print("Prepared expected signed-host binding; original unsigned app IDs remain unchanged.")
+          PY
       - name: Fetch iOS build dependencies
         script: |
           set -euo pipefail
@@ -77,4 +106,4 @@ workflows:
     artifacts:
       - .codemagic-build/build.log
       - .codemagic-build/extension-installation-report.txt
-      - .codemagic-build/Slippi-iOS-V4.1-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.2-study-unsigned.ipa
