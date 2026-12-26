@@ -26,7 +26,7 @@ workflows:
           cd "$CM_BUILD_DIR"
           xcodebuild -version
           uname -m
-          for formula in cmake ninja bartycrouch; do
+          for formula in cmake ninja bartycrouch xcodegen; do
             if ! command -v "$formula" >/dev/null 2>&1; then
               brew install "$formula"
             fi
@@ -43,6 +43,11 @@ workflows:
           mkdir -p "$CM_BUILD_DIR/.codemagic-build"
           python3 -m venv "$CM_BUILD_DIR/.codemagic-build/venv"
           "$CM_BUILD_DIR/.codemagic-build/venv/bin/python" -m pip install polib
+      - name: Build pinned StikJIT framework for helper
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          bash Tools/Build-StikJIT-iOS.sh
       - name: Compile non-jailbroken iOS target without signing
         script: |
           set -euo pipefail
@@ -57,7 +62,7 @@ workflows:
             -configuration "Release (Non-Jailbroken)" \
             -scheme "DiOS (NJB)" \
             -sdk iphoneos -destination "generic/platform=iOS" \
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            IPHONEOS_DEPLOYMENT_TARGET=26.0 EX_ENABLE_EXTENSION_POINT_GENERATION=YES \
             DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
             SLIPPI_RUST_BIN="$rust_bin" \
             RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" \
@@ -77,10 +82,14 @@ workflows:
           app="${apps[0]}"
           exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
           lipo -archs "$app/$exe" | grep -qw arm64
+          helper="$app/Extensions/JITEnabler.appex"
+          test -d "$helper"
+          test -s "$helper/Frameworks/StikJIT.framework/StikJIT"
+          plutil -lint "$helper/Info.plist"
           mkdir -p Payload
           cp -R "$app" Payload/
-          ditto -c -k --keepParent Payload Slippi-iOS-unsigned.ipa
-          unzip -tq Slippi-iOS-unsigned.ipa
+          ditto -c -k --keepParent Payload Slippi-iOS-V4-study-unsigned.ipa
+          unzip -tq Slippi-iOS-V4-study-unsigned.ipa
     artifacts:
       - .codemagic-build/build.log
-      - .codemagic-build/Slippi-iOS-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4-study-unsigned.ipa

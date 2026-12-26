@@ -42,6 +42,13 @@ class SettingsRootViewController : UITableViewController {
     menu.addAction(UIAlertAction(title: precompile ? "Disable shader precompile" : "Precompile shaders on boot", style: .default) { _ in
       defaults.set(!precompile, forKey: "SlippiPrecompileShaders")
     })
+    menu.addAction(UIAlertAction(title: "Test built-in StikJIT helper", style: .default) { _ in
+      SlippiJITHelperProbe.shared.run { message in
+        let result = UIAlertController(title: "Built-in helper test", message: message, preferredStyle: .alert)
+        result.addAction(UIAlertAction(title: "OK", style: .default))
+        self.present(result, animated: true)
+      }
+    })
     menu.addAction(UIAlertAction(title: "JIT and signing diagnostics", style: .default) { _ in self.showJITObservation() })
     menu.addAction(UIAlertAction(title: "Diagnostics history", style: .default) { _ in self.showDiagnosticsHistory() })
     menu.addAction(UIAlertAction(title: "Enable JIT with StikDebug (experimental)", style: .default) { _ in

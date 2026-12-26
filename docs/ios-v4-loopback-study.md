@@ -49,3 +49,6 @@ Additional references:
 - https://github.com/StikDebug/StikJIT
 - https://github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md
 - https://github.com/StikDebug/StikDebug/blob/main/SUPPORTED_APPS.md
+
+## Phase 2: built-in helper probe
+The experimental build now includes a pinned StikJIT 2.0.1 framework and a dedicated ExtensionFoundation helper, accessible from Settings > Slippi > Test built-in StikJIT helper. See Externals/StikJIT-iOS/README.md for scope and signing requirements. A successful response proves only that the helper launched and called StikJIT, not that it activated JIT. Minimum iOS 26 for this candidate. No changes to the existing emulator memory allocator, no pairing data passed and no VPN changes. Retain the V3 build and all existing support apps until the signed-device tests pass. The local VPN issue remains unresolved: investigate supported transport with upstream before attempting a replacement. No paid membership is assumed.
