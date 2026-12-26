@@ -57,6 +57,7 @@ workflows:
             -configuration "Release (Non-Jailbroken)" \
             -scheme "DiOS (NJB)" \
             -sdk iphoneos -destination "generic/platform=iOS" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
             SLIPPI_RUST_BIN="$rust_bin" \
             RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" \
