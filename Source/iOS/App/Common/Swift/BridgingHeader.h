@@ -9,6 +9,7 @@
 #import "FirstRunInitializationService.h"
 #import "GameFileCacheManager.h"
 #import "JitManager.h"
+#import "JitManager+Debugger.h"
 #import "JitManager+AltServer.h"
 #import "JitManager+JitStreamer.h"
 #import "JitManager+PTrace.h"

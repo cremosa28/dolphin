@@ -29,3 +29,23 @@ The second command requires the actual signed IPA or its embedded.mobileprovisio
 5. Roll back immediately on network disruption or JIT failure. Do not remove Clash Mi before a verified replacement.
 
 No changes to emulator timing or matchmaking. No claim that V4 can eliminate the third app today.
+
+
+## Phase 1 findings: external launch and built-in helper (2026-12-26)
+Upstream StikJIT provides an MPL-2.0 framework and documents an in-app helper extension. Its supported-apps list explicitly includes a DolphiniOS fork with built-in JIT. This is a credible next candidate for eliminating the *separate StikDebug app*, not for eliminating the loopback VPN. The official integration guide still requires a connected LocalDevVPN or compatible loopback setup. Free-account signing of a new helper extension and preserving it through the user's sideloading tool must be validated independently. Do not select or buy a new signer on assumptions.
+
+This checkout's existing allocator is legacy. The upstream supported-apps list also identifies DolphiniOS as legacy.js. Do not substitute universal.js or change executable-memory allocation on a working port without an independent compatibility test. V4 fixes the external URL request to match the upstream integration contract, including current PID and the fixed legacy script on TXM. The request being accepted is not proof of JIT readiness.
+
+The new Settings > Slippi > JIT and signing diagnostics is observational: it reports the existing debugger flag, cached core status, TXM detection and only the three selected grants from this app's embedded provisioning profile. XML extraction is best-effort, not CMS signature or executable entitlement verification. A grant missing from this specific app profile does not establish a team's general eligibility to request it. An unreadable profile is reported as unknown. Observations can be compared within the same process, and sharing is user-initiated text only; no pairing data or profile identity is shown. No system configuration changes, no automatic VPN stop, and no new networking, script execution or memory allocation paths.
+
+### Validation plan
+- First validate existing V3 in the same conditions; retain it as fallback.
+- Build separate V4 study with the current unsigned workflow, then install as a development-signed candidate only after preserving app data. Verify the new settings screen displays without performing network operations.
+- With StikDebug and VPN connected, compare manual JIT against the corrected shortcut, using the existing working script. Boot offline first. A debugger flag alone does not establish that the allocator completed.
+- Record a baseline after successful offline gameplay and exiting to Settings. Any later VPN-disconnect experiment must be offline and after JIT initialization, not during matchmaking or debugger preparation; stop on hang and restore the known-good setup. Do not infer independence from a flag or one session. Verify actual offline gameplay and fresh launch separately; fresh launch still requires supported JIT activation.
+- No extension or framework is linked in this change. A future built-in helper must use an upstream version pinned and verified, preserve the existing allocator and fallback, use private local pairing storage, and be validated for signing, IPC, cold launch and real gameplay. It must not be presented as removing the VPN. The local VPN extension remains blocked until its own capabilities and documented architecture are established.
+
+Additional references:
+- https://github.com/StikDebug/StikJIT
+- https://github.com/StikDebug/StikJIT/blob/main/INTEGRATION.md
+- https://github.com/StikDebug/StikDebug/blob/main/SUPPORTED_APPS.md

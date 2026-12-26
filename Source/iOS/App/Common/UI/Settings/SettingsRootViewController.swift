@@ -29,7 +29,7 @@ class SettingsRootViewController : UITableViewController {
   @objc private func showSlippiMenu() {
     let defaults = UserDefaults.standard
     let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
-    let menu = UIAlertController(title: "Slippi iOS V3", message: economy ?
+    let menu = UIAlertController(title: "Slippi iOS V4 (study)", message: economy ?
       "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
       "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
     menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in
@@ -42,15 +42,11 @@ class SettingsRootViewController : UITableViewController {
     menu.addAction(UIAlertAction(title: precompile ? "Disable shader precompile" : "Precompile shaders on boot", style: .default) { _ in
       defaults.set(!precompile, forKey: "SlippiPrecompileShaders")
     })
+    menu.addAction(UIAlertAction(title: "JIT and signing diagnostics", style: .default) { _ in self.showJITObservation() })
     menu.addAction(UIAlertAction(title: "Diagnostics history", style: .default) { _ in self.showDiagnosticsHistory() })
     menu.addAction(UIAlertAction(title: "Enable JIT with StikDebug (experimental)", style: .default) { _ in
-      guard let appID = Bundle.main.bundleIdentifier else { return }
-      var link = URLComponents()
-      link.scheme = "stikjit"
-      link.host = "enable-jit"
-      link.queryItems = [URLQueryItem(name: "bundle-id", value: appID)]
-      guard let url = link.url else { return }
-      let confirm = UIAlertController(title: "Experimental JIT shortcut", message: "Keep the loopback VPN connected. This shortcut may not work on all iOS versions or with every StikDebug script. You can still enable JIT manually.", preferredStyle: .alert)
+      guard let url = self.stikDebugURL() else { return }
+      let confirm = UIAlertController(title: "Experimental JIT shortcut", message: "Keep the loopback VPN connected. The request uses the current process and the legacy DolphiniOS script on TXM. Opening StikDebug does not confirm JIT activation. You can still use the manual workflow.", preferredStyle: .alert)
       confirm.addAction(UIAlertAction(title: "Cancel", style: .cancel))
       confirm.addAction(UIAlertAction(title: "Open StikDebug", style: .default) { _ in
         UIApplication.shared.open(url, options: [:]) { success in
@@ -63,18 +59,80 @@ class SettingsRootViewController : UITableViewController {
       })
       self.present(confirm, animated: true)
     })
-    menu.addAction(UIAlertAction(title: "Copy JIT shortcut URL", style: .default) { _ in
-      guard let appID = Bundle.main.bundleIdentifier else { return }
-      var link = URLComponents()
-      link.scheme = "stikjit"
-      link.host = "enable-jit"
-      link.queryItems = [URLQueryItem(name: "bundle-id", value: appID)]
-      UIPasteboard.general.string = link.url?.absoluteString
+    menu.addAction(UIAlertAction(title: "Copy JIT shortcut URL (current process)", style: .default) { _ in
+      UIPasteboard.general.string = self.stikDebugURL()?.absoluteString
     })
     menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
     menu.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
     present(menu, animated: true)
   }
+
+  // This is an observation only: the existing legacy allocator and JIT gate are unchanged.
+  private func stikDebugURL() -> URL? {
+    guard let appID = Bundle.main.bundleIdentifier else { return nil }
+    var link = URLComponents()
+    link.scheme = "stikdebug"
+    link.host = "enable-jit"
+    link.queryItems = [
+      URLQueryItem(name: "bundle-id", value: appID),
+      URLQueryItem(name: "pid", value: String(ProcessInfo.processInfo.processIdentifier))
+    ]
+    if JitManager.shared().deviceHasTxm {
+      // This fork still uses the upstream DolphiniOS legacy protocol.
+      link.queryItems?.append(URLQueryItem(name: "script-name", value: "legacy.js"))
+    }
+    return link.url
+  }
+
+  private static var jitBaseline: String?
+
+  private func currentJITObservation() -> String {
+    let manager = JitManager.shared()
+    let flag = manager.checkIfProcessIsDebugged() ? "present" : "not detected"
+    let cached = manager.acquiredJit ? "yes" : "no"
+    let txm = manager.deviceHasTxm ? "yes" : "no"
+    return "Debugger flag: \(flag)\nCore last reported JIT acquired: \(cached)\nTXM: \(txm)"
+  }
+
+  private func profileObservation() -> String {
+    // Embedded developer profiles may contain a CMS-wrapped XML property list.
+    // Read only the three capability flags; never display or export the raw profile.
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+          size > 0, size <= 4 * 1024 * 1024,
+          let data = try? Data(contentsOf: url),
+          let start = data.range(of: Data("<?xml".utf8)),
+          let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(
+            from: data.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil),
+          let root = plist as? [String: Any],
+          let ent = root["Entitlements"] as? [String: Any] else {
+      return "Embedded profile: unavailable or unrecognized"
+    }
+    let network = ent["com.apple.developer.networking.networkextension"] as? [String] ?? []
+    let debug = (ent["get-task-allow"] as? Bool) == true
+    let tunnel = network.contains("packet-tunnel-provider")
+    let groups = !(ent["com.apple.security.application-groups"] as? [String] ?? []).isEmpty
+    return "Profile grants (not verified executable entitlements):\nDebugging: \(debug ? "yes" : "no")\nPacket tunnel: \(tunnel ? "yes" : "no")\nApp groups: \(groups ? "yes" : "no")"
+  }
+
+  private func showJITObservation() {
+    let current = currentJITObservation()
+    let baseline = SettingsRootViewController.jitBaseline.map { "\n\nSaved observation in this process:\n\($0)" } ?? "\n\nNo observation saved in this process."
+    let message = "\(current)\n\n\(profileObservation())\(baseline)\n\nA debugger flag does not prove executable-memory readiness or VPN independence. Do not disconnect during a match or initial JIT setup."
+    let alert = UIAlertController(title: "JIT and signing diagnostics", message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Save current observation", style: .default) { _ in
+      SettingsRootViewController.jitBaseline = current
+    })
+    alert.addAction(UIAlertAction(title: "Share text", style: .default) { _ in
+      let share = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+      share.popoverPresentationController?.barButtonItem = self.navigationItem.rightBarButtonItem
+      self.present(share, animated: true)
+    })
+    alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+    present(alert, animated: true)
+  }
+
 
   private func showDiagnosticsHistory() {
     DolphinCoreService.flushSlippiDiagnostics()
