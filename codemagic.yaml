@@ -1,0 +1,79 @@
+workflows:
+  slippi-ios-validation:
+    name: Slippi iOS - unsigned compile validation
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      vars:
+        RUSTUP_TOOLCHAIN: "1.88.0"
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+    scripts:
+      - name: Fetch iOS build dependencies
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          while IFS= read -r path; do
+            case "$path" in
+              Externals/Qt|Externals/FFmpeg-bin) continue ;;
+            esac
+            git submodule update --init --recursive --depth 1 -- "$path"
+          done < <(git config --file .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d' ' -f2-)
+          df -h .
+      - name: Install build toolchain
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          xcodebuild -version
+          uname -m
+          for formula in cmake ninja bartycrouch; do
+            if ! command -v "$formula" >/dev/null 2>&1; then
+              brew install "$formula"
+            fi
+          done
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            brew install rustup
+          fi
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component rustc-dev --target aarch64-apple-ios
+          rustc --version
+          mkdir -p "$CM_BUILD_DIR/.codemagic-build"
+          python3 -m venv "$CM_BUILD_DIR/.codemagic-build/venv"
+          "$CM_BUILD_DIR/.codemagic-build/venv/bin/python" -m pip install polib
+      - name: Compile non-jailbroken iOS target without signing
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export PATH="$CM_BUILD_DIR/.codemagic-build/venv/bin:$HOME/.cargo/bin:$PATH"
+          build_dir="$CM_BUILD_DIR/.codemagic-build"
+          xcodebuild archive \
+            -project Source/iOS/App/DolphiniOS.xcodeproj \
+            -derivedDataPath "$build_dir/DerivedData" \
+            -archivePath "$build_dir/SlippiIOS.xcarchive" \
+            -configuration "Release (Non-Jailbroken)" \
+            -scheme "DiOS (NJB)" \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
+            DOL_BUILD_SOURCE=development \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee "$build_dir/build.log"
+      - name: Package unsigned emulator app (no game image)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/.codemagic-build"
+          shopt -s nullglob
+          apps=(SlippiIOS.xcarchive/Products/Applications/*.app)
+          if [ "${#apps[@]}" -ne 1 ]; then
+            echo "Expected exactly one app in the Xcode archive." >&2
+            exit 1
+          fi
+          app="${apps[0]}"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          lipo -archs "$app/$exe" | grep -qw arm64
+          mkdir -p Payload
+          cp -R "$app" Payload/
+          ditto -c -k --keepParent Payload Slippi-iOS-unsigned.ipa
+          unzip -tq Slippi-iOS-unsigned.ipa
+    artifacts:
+      - .codemagic-build/build.log
+      - .codemagic-build/Slippi-iOS-unsigned.ipa
