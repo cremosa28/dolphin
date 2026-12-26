@@ -21,9 +21,17 @@ find SlippiIOS.xcarchive/Products -maxdepth 8 -type d \( -name '*.appex' -o -nam
 helper="$app/Extensions/JITEnabler.appex"
 [ -d "$helper" ] || die "Missing embedded ExtensionKit helper at $helper. Verify Xcode EXTENSIONS_FOLDER_PATH and the Embed ExtensionKit Extensions phase."
 plutil -lint "$helper/Info.plist"
+[ -e "$app/Extensions/DolphiniOS.appext" ] || die "Missing compiled extension point definition."
 appid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 helperid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$helper/Info.plist")
+[ "$appid" = "org.local.slippiios.DolphiniOS-njb" ] || die "Archive host identifier disagrees with the compiled helper binding: $appid."
 [ "$helperid" = "$appid.JITEnabler" ] || die "Unexpected helper bundle identifier: $helperid (host: $appid)."
+{
+  printf "V4.1 unsigned archive\nHost: %s\nHelper: %s\nExtension point definition: present\n" "$appid" "$helperid"
+  echo "Generated extension attributes (if available):"
+  plutil -extract EXAppExtensionAttributes xml1 -o - "$helper/Info.plist" || echo "Not available under EXAppExtensionAttributes"
+  echo "Unsigned metadata only; re-signing can change identifiers."
+} | tee extension-installation-report.txt
 helperexe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$helper/Info.plist")
 helperarchs=$(lipo -archs "$helper/$helperexe")
 echo "Helper architectures: $helperarchs"
@@ -36,7 +44,7 @@ grep -qw arm64 <<< "$fwarchs" || die "StikJIT framework has no arm64 slice."
 [ ! -e Payload ] || die "Payload already exists; refusing to mix stale app files."
 mkdir Payload
 cp -R "$app" Payload/
-ipa=Slippi-iOS-V4-study-unsigned.ipa
+ipa=Slippi-iOS-V4.1-study-unsigned.ipa
 ditto -c -k --keepParent Payload "$ipa"
 unzip -tq "$ipa"
 echo "IPA packaged successfully: $ipa"

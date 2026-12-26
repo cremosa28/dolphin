@@ -13,6 +13,38 @@ extension AppExtensionPoint {
 @MainActor
 final class SlippiJITHelperProbe {
   static let shared = SlippiJITHelperProbe()
+  // Must match the static @AppExtensionPoint.Bind declaration in the helper target.
+  static let bindingHostID = "org.local.slippiios.DolphiniOS-njb"
+
+  static func installationReport() -> String {
+    let host = Bundle.main.bundleIdentifier ?? "unavailable"
+    let extensions = Bundle.main.bundleURL.appendingPathComponent("Extensions", isDirectory: true)
+    let definition = extensions.appendingPathComponent("DolphiniOS.appext")
+    let helperURL = extensions.appendingPathComponent("JITEnabler.appex", isDirectory: true)
+    let helper = Bundle(url: helperURL)
+    let helperID = helper?.bundleIdentifier ?? "unavailable"
+    let definitionPresent = FileManager.default.fileExists(atPath: definition.path)
+    let helperPresent = FileManager.default.fileExists(atPath: helperURL.path)
+    let framework = helperURL.appendingPathComponent("Frameworks/StikJIT.framework/StikJIT")
+    let frameworkPresent = FileManager.default.fileExists(atPath: framework.path)
+    let attributes = helper?.infoDictionary?["EXAppExtensionAttributes"]
+    let attributesText = attributes.map { String(describing: $0) } ?? ""
+    let binding = attributesText.contains(bindingHostID) ? "original host" :
+      (attributesText.contains(host) ? "installed host" : "not identified")
+    return """
+    V4.1 extension installation report (read-only)
+    Installed host: \(host)
+    Helper binding declared at build: \(bindingHostID)
+    Host unchanged by signing: \(host == bindingHostID ? "yes" : "no")
+    Extension point file: \(definitionPresent ? "present" : "missing")
+    Embedded helper: \(helperPresent ? "present" : "missing")
+    Installed helper: \(helperID)
+    Helper ID matches installed host: \(helperID == host + ".JITEnabler" ? "yes" : "no")
+    Extension attributes: \(attributes == nil ? "unavailable" : binding)
+    Embedded framework: \(frameworkPresent ? "present" : "missing")
+    Presence does not prove registration or JIT readiness.
+    """
+  }
   private var process: AppExtensionProcess?
   private var connection: NSXPCConnection?
   private var token: UUID?
@@ -21,23 +53,32 @@ final class SlippiJITHelperProbe {
   func run(completion: @escaping (String) -> Void) {
     guard token == nil else { completion("A helper check is already running."); return }
     guard let hostID = Bundle.main.bundleIdentifier else { completion("Host identity unavailable."); return }
+    let embeddedURL = Bundle.main.bundleURL.appendingPathComponent("Extensions/JITEnabler.appex", isDirectory: true)
+    let embeddedID = Bundle(url: embeddedURL)?.bundleIdentifier
     let id = UUID()
     token = id
-    callback = completion
+    let report = Self.installationReport()
+    callback = { message in completion(report + "\n\n" + message) }
     Task {
+      var stage = "ExtensionKit monitor registration"
       do {
         let monitor = try await AppExtensionPoint.Monitor(appExtensionPoint: .slippiJITHelper)
         guard token == id else { return }
-        guard let identity = monitor.identities.first(where: { $0.bundleIdentifier == hostID + ".JITEnabler" }) else {
-          finish(id, "The bundled helper was not discovered. Check extension installation and signing.")
+        // Use the actual installed helper identity, not a guessed unsigned suffix.
+        // Still require a child of this host and an identity approved by ExtensionKit.
+        guard let embeddedID, embeddedID.hasPrefix(hostID + "."),
+              let identity = monitor.identities.first(where: { $0.bundleIdentifier == embeddedID }) else {
+          finish(id, "Monitor registered; expected helper not discovered (\(monitor.identities.count) available). Check extension installation and signing.")
           return
         }
+        stage = "Starting registered helper process"
         let configuration = AppExtensionProcess.Configuration(appExtensionIdentity: identity) {
           Task { @MainActor in SlippiJITHelperProbe.shared.finish(id, "The helper process was interrupted.") }
         }
         let launched = try await AppExtensionProcess(configuration: configuration)
         guard token == id else { launched.invalidate(); return }
         process = launched
+        stage = "Opening helper XPC connection"
         let channel = try launched.makeXPCConnection()
         connection = channel
         channel.remoteObjectInterface = NSXPCInterface(with: SlippiJITProbeProtocol.self)
@@ -58,7 +99,8 @@ final class SlippiJITHelperProbe {
           Task { @MainActor in SlippiJITHelperProbe.shared.finish(id, message) }
         }
       } catch {
-        finish(id, "Could not start the helper: \(error.localizedDescription)")
+        let failure = error as NSError
+        finish(id, "\(stage) failed: \(failure.localizedDescription)\nDomain: \(failure.domain)\nCode: \(failure.code)")
       }
     }
     Task {

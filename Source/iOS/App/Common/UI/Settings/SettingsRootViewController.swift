@@ -29,7 +29,7 @@ class SettingsRootViewController : UITableViewController {
   @objc private func showSlippiMenu() {
     let defaults = UserDefaults.standard
     let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
-    let menu = UIAlertController(title: "Slippi iOS V4 (study)", message: economy ?
+    let menu = UIAlertController(title: "Slippi iOS V4.1 (study)", message: economy ?
       "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
       "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
     menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in
@@ -52,10 +52,11 @@ class SettingsRootViewController : UITableViewController {
     menu.addAction(UIAlertAction(title: "Export latest diagnostics", style: .default) { _ in self.showDiagnosticsHistory(latestOnly: true) })
     menu.addAction(UIAlertAction(title: "Test built-in StikJIT helper", style: .default) { _ in
       SlippiJITHelperProbe.shared.run { message in
-        let result = UIAlertController(title: "Built-in helper test", message: message, preferredStyle: .alert)
-        result.addAction(UIAlertAction(title: "OK", style: .default))
-        self.present(result, animated: true)
+        self.showHelperReport(title: "Built-in helper test", message: message)
       }
+    })
+    menu.addAction(UIAlertAction(title: "Extension installation report", style: .default) { _ in
+      self.showHelperReport(title: "Extension installation report", message: SlippiJITHelperProbe.installationReport())
     })
     menu.addAction(UIAlertAction(title: "JIT and signing diagnostics", style: .default) { _ in self.showJITObservation() })
     menu.addAction(UIAlertAction(title: "Diagnostics history", style: .default) { _ in self.showDiagnosticsHistory() })
@@ -80,6 +81,17 @@ class SettingsRootViewController : UITableViewController {
     menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
     menu.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
     present(menu, animated: true)
+  }
+
+  private func showHelperReport(title: String, message: String) {
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Share text", style: .default) { _ in
+      let share = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+      share.popoverPresentationController?.barButtonItem = self.navigationItem.rightBarButtonItem
+      self.present(share, animated: true)
+    })
+    alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+    present(alert, animated: true)
   }
 
   // This is an observation only: the existing legacy allocator and JIT gate are unchanged.

@@ -76,4 +76,5 @@ workflows:
           bash "$CM_BUILD_DIR/Tools/Package-SlippiV4-iOS.sh"
     artifacts:
       - .codemagic-build/build.log
-      - .codemagic-build/Slippi-iOS-V4-study-unsigned.ipa
+      - .codemagic-build/extension-installation-report.txt
+      - .codemagic-build/Slippi-iOS-V4.1-study-unsigned.ipa
