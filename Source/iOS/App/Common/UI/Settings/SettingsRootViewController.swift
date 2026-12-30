@@ -29,7 +29,7 @@ class SettingsRootViewController : UITableViewController {
   @objc private func showSlippiMenu() {
     let defaults = UserDefaults.standard
     let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
-    let menu = UIAlertController(title: "Slippi iOS V4.3 (study)", message: economy ?
+    let menu = UIAlertController(title: "Slippi iOS V4.4 (neutral study)", message: economy ?
       "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
       "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
     menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in
@@ -50,9 +50,9 @@ class SettingsRootViewController : UITableViewController {
       self.present(notice, animated: true)
     })
     menu.addAction(UIAlertAction(title: "Export latest diagnostics", style: .default) { _ in self.showDiagnosticsHistory(latestOnly: true) })
-    menu.addAction(UIAlertAction(title: "Test built-in StikJIT helper", style: .default) { _ in
+    menu.addAction(UIAlertAction(title: "Test neutral extension (no JIT)", style: .default) { _ in
       SlippiJITHelperProbe.shared.run { message in
-        self.showHelperReport(title: "Built-in helper test", message: message)
+        self.showHelperReport(title: "Neutral extension test", message: message)
       }
     })
     menu.addAction(UIAlertAction(title: "Extension installation report", style: .default) { _ in

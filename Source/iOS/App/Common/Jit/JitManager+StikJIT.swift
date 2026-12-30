@@ -41,7 +41,7 @@ final class SlippiJITHelperProbe {
       return (definition["EXExtensionPointName"] as? String) == "SlippiJITHelper"
     }
     return """
-    V4.3 extension installation report (read-only)
+    V4.4 extension installation report (read-only, neutral helper)
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
     Installed host matches expected binding: \(host == bindingHostID ? "yes" : "no")
@@ -52,10 +52,86 @@ final class SlippiJITHelperProbe {
     Helper binding: \(binding ?? "unavailable")
     Helper binding matches installed host: \(binding == point ? "yes" : "no")
     Host definition matches installed host: \(matchingDefinitions.count == 1 ? "yes" : "no")
-    Embedded framework: \(frameworkPresent ? "present" : "missing")
+    Embedded StikJIT framework: \(frameworkPresent ? "present (unexpected)" : "absent (expected)")
+    Host signature: \(signatureObservation(Bundle.main))
+    Helper signature: \(signatureObservation(helper))
+    This neutral build tests extension discovery and XPC only.
     Presence does not prove registration or JIT readiness.
     """
   }
+  private static func signatureObservation(_ bundle: Bundle?) -> String {
+    guard let bundle, let executable = bundle.executableURL,
+          let handle = try? FileHandle(forReadingFrom: executable) else {
+      return "executable unavailable"
+    }
+    defer { try? handle.close() }
+    let profile = FileManager.default.fileExists(
+      atPath: bundle.bundleURL.appendingPathComponent("embedded.mobileprovision").path)
+    func read(_ offset: UInt64, _ count: Int) -> Data? {
+      guard count > 0, count <= 16 * 1024 * 1024 else { return nil }
+      do {
+        try handle.seek(toOffset: offset)
+        guard let data = try handle.read(upToCount: count), data.count == count else { return nil }
+        return data
+      } catch { return nil }
+    }
+    func u32(_ data: Data, _ offset: Int, big: Bool = false) -> UInt32? {
+      guard offset >= 0, offset <= data.count - 4 else { return nil }
+      let bytes = (0..<4).map { UInt32(data[data.startIndex + offset + $0]) }
+      return big
+        ? (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]
+        : bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24)
+    }
+    let profileText = "profile present: \(profile ? "yes" : "no")"
+    let unavailable = "XML signed entitlements unavailable; \(profileText)"
+    // The archive is validated as arm64. On a different Mach-O format, report
+    // unavailable, rather than guessing or attempting to change its signature.
+    guard let header = read(0, 32), u32(header, 0) == 0xfeedfacf,
+          let n = u32(header, 16), n <= 8192,
+          let length = u32(header, 20), length <= 4 * 1024 * 1024,
+          let commands = read(32, Int(length)) else { return unavailable }
+    var cursor = 0
+    var signature: Data?
+    for _ in 0..<Int(n) {
+      guard let cmd = u32(commands, cursor), let size = u32(commands, cursor + 4),
+            size >= 8, Int(size) <= commands.count - cursor else { return unavailable }
+      if cmd == 0x1d, size >= 16,
+         let offset = u32(commands, cursor + 8), let count = u32(commands, cursor + 12) {
+        signature = read(UInt64(offset), Int(count))
+        break
+      }
+      cursor += Int(size)
+    }
+    guard let blob = signature, u32(blob, 0, big: true) == 0xfade0cc0,
+          let total = u32(blob, 4, big: true), Int(total) <= blob.count, total >= 12,
+          let slots = u32(blob, 8, big: true), slots <= 4096,
+          12 + Int(slots) * 8 <= Int(total) else { return unavailable }
+    var sawDER = false
+    for i in 0..<Int(slots) {
+      let entry = 12 + i * 8
+      guard let slot = u32(blob, entry, big: true),
+            let offset = u32(blob, entry + 4, big: true) else { continue }
+      if slot == 7 { sawDER = true }
+      guard slot == 5, Int(offset) <= Int(total) - 8,
+            u32(blob, Int(offset), big: true) == 0xfade7171,
+            let len = u32(blob, Int(offset) + 4, big: true), len >= 8,
+            Int(len) <= Int(total) - Int(offset) else { continue }
+      let data = blob.subdata(in: (Int(offset) + 8)..<(Int(offset) + Int(len)))
+      guard let ent = (try? PropertyListSerialization.propertyList(
+        from: data, options: [], format: nil)) as? [String: Any] else { continue }
+      let identifier = ent["application-identifier"] as? String
+      let bundleID = bundle.bundleIdentifier
+      let matches = identifier.flatMap { appID in
+        bundleID.map { appID.hasSuffix("." + $0) }
+      }
+      let matchText = matches.map { $0 ? "yes" : "no" } ?? "unavailable"
+      let debug = (ent["get-task-allow"] as? Bool) == true
+      let team = !(ent["com.apple.developer.team-identifier"] as? String ?? "").isEmpty
+      return "XML slot read; application identifier suffix matches bundle: \(matchText); debug: \(debug ? "yes" : "no"); team ID present: \(team ? "yes" : "no"); \(profileText). Not cryptographic verification."
+    }
+    return unavailable + (sawDER ? "; DER slot present (not decoded)" : "")
+  }
+
   private var process: AppExtensionProcess?
   private var connection: NSXPCConnection?
   private var token: UUID?
@@ -111,7 +187,9 @@ final class SlippiJITHelperProbe {
         }
       } catch {
         let failure = error as NSError
-        finish(id, "\(stage) failed: \(failure.localizedDescription)\nDomain: \(failure.domain)\nCode: \(failure.code)")
+        let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+        let extra = underlying.map { "\nUnderlying domain: \($0.domain)\nUnderlying code: \($0.code)" } ?? "\nNo underlying NSError exposed."
+        finish(id, "\(stage) failed: \(failure.localizedDescription)\nDomain: \(failure.domain)\nCode: \(failure.code)" + extra)
       }
     }
     Task {

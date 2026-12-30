@@ -15,7 +15,7 @@ workflows:
         RUSTUP_TOOLCHAIN: "1.88.0"
         HOMEBREW_NO_AUTO_UPDATE: "1"
     scripts:
-      - name: Prepare expected host binding (V4.3)
+      - name: Prepare expected host binding (V4.4)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
@@ -73,11 +73,6 @@ workflows:
           mkdir -p "$CM_BUILD_DIR/.codemagic-build"
           python3 -m venv "$CM_BUILD_DIR/.codemagic-build/venv"
           "$CM_BUILD_DIR/.codemagic-build/venv/bin/python" -m pip install polib
-      - name: Build pinned StikJIT framework for helper
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          bash Tools/Build-StikJIT-iOS.sh
       - name: Compile non-jailbroken iOS target without signing
         script: |
           set -euo pipefail
@@ -108,4 +103,4 @@ workflows:
     artifacts:
       - .codemagic-build/build.log
       - .codemagic-build/extension-installation-report.txt
-      - .codemagic-build/Slippi-iOS-V4.3-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.4-neutral-study-unsigned.ipa

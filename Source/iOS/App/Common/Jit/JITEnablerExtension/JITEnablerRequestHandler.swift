@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 import ExtensionFoundation
-import StikJIT
 
 @main
 struct SlippiJITEnabler: AppExtension {
@@ -23,7 +22,6 @@ struct SlippiJITProbeConfiguration: AppExtensionConfiguration {
 }
 final class SlippiJITProbeService: NSObject, SlippiJITProbeProtocol {
   func probe(reply: @escaping (String) -> Void) {
-    let txm = StikJIT.isTXMPresent.map { $0 ? "present" : "not present" } ?? "unknown"
-    reply("Built-in StikJIT framework responded from its own process. TXM: \(txm). This test does not activate JIT or change the VPN.")
+    reply("V4.4 neutral extension: XPC round trip succeeded. No StikJIT framework, JIT activation or VPN changes.")
   }
 }
