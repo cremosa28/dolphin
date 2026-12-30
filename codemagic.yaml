@@ -7,6 +7,7 @@ workflows:
       signedHostID:
         description: Expected installed app bundle identifier (from the V4.1 helper report)
         type: string
+        default: "ENTER_INSTALLED_HOST_ID"
     environment:
       xcode: latest
       vars:
