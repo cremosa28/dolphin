@@ -15,7 +15,7 @@ workflows:
         RUSTUP_TOOLCHAIN: "1.88.0"
         HOMEBREW_NO_AUTO_UPDATE: "1"
     scripts:
-      - name: Prepare expected host binding (V4.2)
+      - name: Prepare expected host binding (V4.3)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
@@ -37,7 +37,7 @@ workflows:
               if source.count(old) != 1:
                   raise SystemExit(f"Unexpected binding source: {name}")
               path.write_text(source.replace(old, old.replace(base, host)), encoding="utf-8")
-          print("Prepared expected signed-host binding; original unsigned app IDs remain unchanged.")
+          print("Prepared expected signed-host binding; Xcode will use the same host identifier.")
           PY
       - name: Fetch iOS build dependencies
         script: |
@@ -94,6 +94,7 @@ workflows:
             -sdk iphoneos -destination "generic/platform=iOS" \
             IPHONEOS_DEPLOYMENT_TARGET=26.0 EX_ENABLE_EXTENSION_POINT_GENERATION=YES \
             DOL_PBID_ORGANIZATION_IDENTIFIER="org.local.slippiios" \
+            DOL_PBID_NJB_RELEASE_IDENTIFIER="$SLIPPI_EXPECTED_HOST_ID" \
             SLIPPI_RUST_BIN="$rust_bin" \
             RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" \
             DOL_BUILD_SOURCE=development \
@@ -107,4 +108,4 @@ workflows:
     artifacts:
       - .codemagic-build/build.log
       - .codemagic-build/extension-installation-report.txt
-      - .codemagic-build/Slippi-iOS-V4.2-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.3-study-unsigned.ipa

@@ -23,20 +23,25 @@ final class SlippiJITHelperProbe {
     let helper = Bundle(url: helperURL)
     let helperID = helper?.bundleIdentifier ?? "unavailable"
     // Inspect both the host bundle and its Extensions directory. Report the actual file name.
-    let definitionNames = [Bundle.main.bundleURL, extensions].flatMap { directory in
+    let definitionURLs = [Bundle.main.bundleURL, extensions].flatMap { directory in
       (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
     }.filter { ["appext", "appexpt"].contains($0.pathExtension.lowercased()) }
-      .map { $0.lastPathComponent }.sorted()
+    let definitionNames = definitionURLs.map { $0.lastPathComponent }.sorted()
     let definitionDescription = definitionNames.isEmpty ? "not found" : definitionNames.joined(separator: ", ")
     let helperPresent = FileManager.default.fileExists(atPath: helperURL.path)
     let framework = helperURL.appendingPathComponent("Frameworks/StikJIT.framework/StikJIT")
     let frameworkPresent = FileManager.default.fileExists(atPath: framework.path)
-    let attributes = helper?.infoDictionary?["EXAppExtensionAttributes"]
-    let attributesText = attributes.map { String(describing: $0) } ?? ""
-    // This is a textual metadata observation, not an entitlement or registration test.
-    let binding = attributesText.contains(host + ".SlippiJITHelper") || attributesText.contains(bindingHostID + ".SlippiJITHelper") ? "qualified point found (textual check)" : "qualified point not identified"
+    let point = host + ".SlippiJITHelper"
+    let attributes = helper?.infoDictionary?["EXAppExtensionAttributes"] as? [String: Any]
+    let binding = attributes?["EXExtensionPointIdentifier"] as? String
+    let matchingDefinitions = definitionURLs.filter { url in
+      guard let data = try? Data(contentsOf: url),
+            let plist = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
+            let definition = plist[point] as? [String: Any] else { return false }
+      return (definition["EXExtensionPointName"] as? String) == "SlippiJITHelper"
+    }
     return """
-    V4.2 extension installation report (read-only)
+    V4.3 extension installation report (read-only)
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
     Installed host matches expected binding: \(host == bindingHostID ? "yes" : "no")
@@ -44,7 +49,9 @@ final class SlippiJITHelperProbe {
     Embedded helper: \(helperPresent ? "present" : "missing")
     Installed helper: \(helperID)
     Helper ID matches installed host: \(helperID == host + ".JITEnabler" ? "yes" : "no")
-    Extension attributes: \(attributes == nil ? "unavailable" : binding)
+    Helper binding: \(binding ?? "unavailable")
+    Helper binding matches installed host: \(binding == point ? "yes" : "no")
+    Host definition matches installed host: \(matchingDefinitions.count == 1 ? "yes" : "no")
     Embedded framework: \(frameworkPresent ? "present" : "missing")
     Presence does not prove registration or JIT readiness.
     """
