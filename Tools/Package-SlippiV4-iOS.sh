@@ -33,7 +33,7 @@ helperid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$helper/Info.p
 [ "$appid" = "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" ] || die "Archive host identifier does not match expected signing identity: $appid."
 [ "$helperid" = "$appid.JITEnabler" ] || die "Unexpected helper bundle identifier: $helperid (host: $appid)."
 {
-  printf "V4.4 neutral unsigned archive\nUnsigned host: %s\nUnsigned helper: %s\nExpected signed host: %s\nExtension point inventory:\n%s\n" "$appid" "$helperid" "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" "$definition_paths"
+  printf "V4.5 framework unsigned archive\nUnsigned host: %s\nUnsigned helper: %s\nExpected signed host: %s\nExtension point inventory:\n%s\n" "$appid" "$helperid" "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" "$definition_paths"
   echo "Generated extension attributes (if available):"
   plutil -extract EXAppExtensionAttributes xml1 -o - "$helper/Info.plist" || echo "Not available under EXAppExtensionAttributes"
   echo "Generated definition metadata (when readable as a plist):"
@@ -70,16 +70,15 @@ helperexe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$helper/Info.
 helperarchs=$(lipo -archs "$helper/$helperexe")
 echo "Helper architectures: $helperarchs"
 grep -qw arm64 <<< "$helperarchs" || die "Helper has no arm64 slice."
-[ ! -e "$helper/Frameworks/StikJIT.framework" ] || die "Neutral helper must not embed StikJIT."
-linked_libs=$(otool -L "$helper/$helperexe")
-if grep -qi StikJIT <<< "$linked_libs"; then
-  die "Neutral helper must not link StikJIT."
-fi
-echo "Neutral helper has no StikJIT dependency." | tee -a extension-installation-report.txt
+framework="$helper/Frameworks/StikJIT.framework/StikJIT"
+[ -s "$framework" ] || die "StikJIT binary not found at $framework."
+fwarchs=$(lipo -archs "$framework")
+echo "StikJIT architectures: $fwarchs"
+grep -qw arm64 <<< "$fwarchs" || die "StikJIT framework has no arm64 slice."
 [ ! -e Payload ] || die "Payload already exists; refusing to mix stale app files."
 mkdir Payload
 cp -R "$app" Payload/
-ipa=Slippi-iOS-V4.4-neutral-study-unsigned.ipa
+ipa=Slippi-iOS-V4.5-framework-study-unsigned.ipa
 ditto -c -k --keepParent Payload "$ipa"
 unzip -tq "$ipa"
 echo "IPA packaged successfully: $ipa"

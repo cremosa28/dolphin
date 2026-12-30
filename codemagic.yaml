@@ -5,7 +5,7 @@ workflows:
     max_build_duration: 90
     inputs:
       signedHostID:
-        description: Expected installed app bundle identifier (from the V4.1 helper report)
+        description: Expected installed app bundle identifier (from the successful V4.4 helper report)
         type: string
         default: "ENTER_INSTALLED_HOST_ID"
     environment:
@@ -15,7 +15,7 @@ workflows:
         RUSTUP_TOOLCHAIN: "1.88.0"
         HOMEBREW_NO_AUTO_UPDATE: "1"
     scripts:
-      - name: Prepare expected host binding (V4.4)
+      - name: Prepare expected host binding (V4.5)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
@@ -25,8 +25,8 @@ workflows:
           from pathlib import Path
           base = "org.local.slippiios.DolphiniOS-njb"
           host = os.environ.get("SLIPPI_EXPECTED_HOST_ID", "")
-          if not re.fullmatch(re.escape(base) + r"(?:\.[A-Z0-9]{10})?", host):
-              raise SystemExit("Invalid expected host identifier. Copy the full installed host from the V4.1 report.")
+          if not re.fullmatch(re.escape(base) + r"\.[A-Z0-9]{10}", host):
+              raise SystemExit("Invalid expected host identifier. Copy the full single-suffix installed host from the successful V4.4 report.")
           files = {
               "Source/iOS/App/Common/Jit/JitManager+StikJIT.swift": f'static let bindingHostID = "{base}"',
               "Source/iOS/App/Common/Jit/JITEnablerExtension/JITEnablerRequestHandler.swift": f'AppExtensionPoint.Identifier(host: "{base}",',
@@ -73,6 +73,11 @@ workflows:
           mkdir -p "$CM_BUILD_DIR/.codemagic-build"
           python3 -m venv "$CM_BUILD_DIR/.codemagic-build/venv"
           "$CM_BUILD_DIR/.codemagic-build/venv/bin/python" -m pip install polib
+      - name: Build pinned StikJIT framework for helper
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          bash Tools/Build-StikJIT-iOS.sh
       - name: Compile non-jailbroken iOS target without signing
         script: |
           set -euo pipefail
@@ -100,7 +105,13 @@ workflows:
           set -euo pipefail
           cd "$CM_BUILD_DIR/.codemagic-build"
           bash "$CM_BUILD_DIR/Tools/Package-SlippiV4-iOS.sh"
+      - name: Prepare unsigned iLoader input (verified V4.4 layout)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/.codemagic-build"
+          python3 "$CM_BUILD_DIR/Tools/Prepare-iLoader-Input.py" Slippi-iOS-V4.5-framework-study-unsigned.ipa Slippi-iOS-V4.5-framework-iLoader-input-unsigned.ipa "$SLIPPI_EXPECTED_HOST_ID"
     artifacts:
       - .codemagic-build/build.log
       - .codemagic-build/extension-installation-report.txt
-      - .codemagic-build/Slippi-iOS-V4.4-neutral-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.5-framework-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.5-framework-iLoader-input-unsigned.ipa

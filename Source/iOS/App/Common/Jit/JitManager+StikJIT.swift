@@ -41,7 +41,7 @@ final class SlippiJITHelperProbe {
       return (definition["EXExtensionPointName"] as? String) == "SlippiJITHelper"
     }
     return """
-    V4.4 extension installation report (read-only, neutral helper)
+    V4.5 extension installation report (read-only, StikJIT helper)
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
     Installed host matches expected binding: \(host == bindingHostID ? "yes" : "no")
@@ -52,10 +52,10 @@ final class SlippiJITHelperProbe {
     Helper binding: \(binding ?? "unavailable")
     Helper binding matches installed host: \(binding == point ? "yes" : "no")
     Host definition matches installed host: \(matchingDefinitions.count == 1 ? "yes" : "no")
-    Embedded StikJIT framework: \(frameworkPresent ? "present (unexpected)" : "absent (expected)")
+    Embedded StikJIT framework: \(frameworkPresent ? "present (expected)" : "absent (unexpected)")
     Host signature: \(signatureObservation(Bundle.main))
     Helper signature: \(signatureObservation(helper))
-    This neutral build tests extension discovery and XPC only.
+    This build tests discovery, XPC and read-only framework availability; it does not activate JIT or change the VPN.
     Presence does not prove registration or JIT readiness.
     """
   }
@@ -65,8 +65,30 @@ final class SlippiJITHelperProbe {
       return "executable unavailable"
     }
     defer { try? handle.close() }
-    let profile = FileManager.default.fileExists(
-      atPath: bundle.bundleURL.appendingPathComponent("embedded.mobileprovision").path)
+    let profileURL = bundle.bundleURL.appendingPathComponent("embedded.mobileprovision")
+    let profile = FileManager.default.fileExists(atPath: profileURL.path)
+    let bundleID = bundle.bundleIdentifier
+    let hostID = Bundle.main.bundleIdentifier
+    // Compare identities without exporting raw profile, certificates or device identifiers.
+    func classify(_ identifier: String?) -> String {
+      guard let identifier, !identifier.isEmpty else { return "unavailable" }
+      if let bundleID, identifier.hasSuffix("." + bundleID) { return "own bundle" }
+      if let hostID, identifier.hasSuffix("." + hostID) { return "main app" }
+      if identifier.hasSuffix(".*") { return "wildcard (not evaluated)" }
+      return "other"
+    }
+    func profileIdentifier() -> String? {
+      guard let size = try? profileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            size > 0, size <= 4 * 1024 * 1024,
+            let data = try? Data(contentsOf: profileURL),
+            let start = data.range(of: Data("<?xml".utf8)),
+            let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+            let parsed = (try? PropertyListSerialization.propertyList(
+              from: data.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil)) as? [String: Any],
+            let ent = parsed["Entitlements"] as? [String: Any] else { return nil }
+      return ent["application-identifier"] as? String
+    }
+    let profileID = profileIdentifier()
     func read(_ offset: UInt64, _ count: Int) -> Data? {
       guard count > 0, count <= 16 * 1024 * 1024 else { return nil }
       do {
@@ -82,7 +104,7 @@ final class SlippiJITHelperProbe {
         ? (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]
         : bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24)
     }
-    let profileText = "profile present: \(profile ? "yes" : "no")"
+    let profileText = "profile present: \(profile ? "yes" : "no"); profile identity: \(classify(profileID))"
     let unavailable = "XML signed entitlements unavailable; \(profileText)"
     // The archive is validated as arm64. On a different Mach-O format, report
     // unavailable, rather than guessing or attempting to change its signature.
@@ -120,14 +142,15 @@ final class SlippiJITHelperProbe {
       guard let ent = (try? PropertyListSerialization.propertyList(
         from: data, options: [], format: nil)) as? [String: Any] else { continue }
       let identifier = ent["application-identifier"] as? String
-      let bundleID = bundle.bundleIdentifier
       let matches = identifier.flatMap { appID in
         bundleID.map { appID.hasSuffix("." + $0) }
       }
       let matchText = matches.map { $0 ? "yes" : "no" } ?? "unavailable"
       let debug = (ent["get-task-allow"] as? Bool) == true
       let team = !(ent["com.apple.developer.team-identifier"] as? String ?? "").isEmpty
-      return "XML slot read; application identifier suffix matches bundle: \(matchText); debug: \(debug ? "yes" : "no"); team ID present: \(team ? "yes" : "no"); \(profileText). Not cryptographic verification."
+      let profileMatch = identifier.flatMap { signedID in profileID.map { signedID == $0 } }
+      let profileMatchText = profileMatch.map { $0 ? "yes" : "no" } ?? "unavailable"
+      return "XML slot read; application identifier suffix matches bundle: \(matchText); signature identity: \(classify(identifier)); XML signature equals profile identity: \(profileMatchText); debug: \(debug ? "yes" : "no"); team ID present: \(team ? "yes" : "no"); \(profileText). Not cryptographic verification."
     }
     return unavailable + (sawDER ? "; DER slot present (not decoded)" : "")
   }
