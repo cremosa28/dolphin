@@ -3,6 +3,7 @@
 
 #import "JitManager+Debugger.h"
 
+#import <errno.h>
 #import <math.h>
 #import <sys/utsname.h>
 #import <unistd.h>
@@ -14,13 +15,28 @@ extern int csops(pid_t pid, unsigned int ops, void* useraddr, size_t usersize);
 
 @implementation JitManager (Debugger)
 
-- (bool)checkIfProcessIsDebugged {
-  int flags;
-  if (csops(getpid(), CS_OPS_STATUS, &flags, sizeof(flags) != 0)) {
-    return false;
+static int ReadDebuggerStatus(bool* debugged) {
+  int flags = 0;
+  // Pass the size of the status word, not the result of a comparison.
+  if (csops(getpid(), CS_OPS_STATUS, &flags, sizeof(flags)) != 0) {
+    return errno != 0 ? errno : EIO;
   }
+  *debugged = (flags & CS_DEBUGGED) != 0;
+  return 0;
+}
 
-  return flags & CS_DEBUGGED;
+- (bool)checkIfProcessIsDebugged {
+  bool debugged = false;
+  return ReadDebuggerStatus(&debugged) == 0 && debugged;
+}
+
+- (NSString*)debuggerStatusObservation {
+  bool debugged = false;
+  int result = ReadDebuggerStatus(&debugged);
+  if (result != 0) {
+    return [NSString stringWithFormat:@"unavailable (errno %d)", result];
+  }
+  return debugged ? @"present" : @"not detected";
 }
 
 // The following TXM detection is adapted from StikDebug.

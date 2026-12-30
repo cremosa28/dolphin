@@ -33,7 +33,7 @@ helperid=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$helper/Info.p
 [ "$appid" = "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" ] || die "Archive host identifier does not match expected signing identity: $appid."
 [ "$helperid" = "$appid.JITEnabler" ] || die "Unexpected helper bundle identifier: $helperid (host: $appid)."
 {
-  printf "V4.5 framework unsigned archive\nUnsigned host: %s\nUnsigned helper: %s\nExpected signed host: %s\nExtension point inventory:\n%s\n" "$appid" "$helperid" "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" "$definition_paths"
+  printf "V4.6 framework unsigned archive\nUnsigned host: %s\nUnsigned helper: %s\nExpected signed host: %s\nExtension point inventory:\n%s\n" "$appid" "$helperid" "${SLIPPI_EXPECTED_HOST_ID:?Missing expected signed host}" "$definition_paths"
   echo "Generated extension attributes (if available):"
   plutil -extract EXAppExtensionAttributes xml1 -o - "$helper/Info.plist" || echo "Not available under EXAppExtensionAttributes"
   echo "Generated definition metadata (when readable as a plist):"
@@ -78,7 +78,7 @@ grep -qw arm64 <<< "$fwarchs" || die "StikJIT framework has no arm64 slice."
 [ ! -e Payload ] || die "Payload already exists; refusing to mix stale app files."
 mkdir Payload
 cp -R "$app" Payload/
-ipa=Slippi-iOS-V4.5-framework-study-unsigned.ipa
+ipa=Slippi-iOS-V4.6-framework-study-unsigned.ipa
 ditto -c -k --keepParent Payload "$ipa"
 unzip -tq "$ipa"
 echo "IPA packaged successfully: $ipa"

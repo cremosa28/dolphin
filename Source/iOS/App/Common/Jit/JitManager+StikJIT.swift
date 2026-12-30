@@ -41,7 +41,7 @@ final class SlippiJITHelperProbe {
       return (definition["EXExtensionPointName"] as? String) == "SlippiJITHelper"
     }
     return """
-    V4.5 extension installation report (read-only, StikJIT helper)
+    V4.6 extension installation report (read-only, StikJIT helper)
     Installed host: \(host)
     Helper binding declared at build: \(bindingHostID)
     Installed host matches expected binding: \(host == bindingHostID ? "yes" : "no")
@@ -77,7 +77,7 @@ final class SlippiJITHelperProbe {
       if identifier.hasSuffix(".*") { return "wildcard (not evaluated)" }
       return "other"
     }
-    func profileIdentifier() -> String? {
+    func profileEntitlements() -> [String: Any]? {
       guard let size = try? profileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
             size > 0, size <= 4 * 1024 * 1024,
             let data = try? Data(contentsOf: profileURL),
@@ -86,9 +86,17 @@ final class SlippiJITHelperProbe {
             let parsed = (try? PropertyListSerialization.propertyList(
               from: data.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil)) as? [String: Any],
             let ent = parsed["Entitlements"] as? [String: Any] else { return nil }
-      return ent["application-identifier"] as? String
+      return ent
     }
-    let profileID = profileIdentifier()
+    let profileEnt = profileEntitlements()
+    let profileID = profileEnt?["application-identifier"] as? String
+    func capabilities(_ ent: [String: Any]?) -> String {
+      guard let ent else { return "unavailable" }
+      let network = ent["com.apple.developer.networking.networkextension"] as? [String] ?? []
+      let groups = ent["com.apple.security.application-groups"] as? [String] ?? []
+      let debug = (ent["get-task-allow"] as? Bool) == true
+      return "debug \(debug ? "yes" : "no"), packet tunnel \(network.contains("packet-tunnel-provider") ? "yes" : "no"), app groups \(!groups.isEmpty ? "yes" : "no")"
+    }
     func read(_ offset: UInt64, _ count: Int) -> Data? {
       guard count > 0, count <= 16 * 1024 * 1024 else { return nil }
       do {
@@ -104,7 +112,7 @@ final class SlippiJITHelperProbe {
         ? (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]
         : bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24)
     }
-    let profileText = "profile present: \(profile ? "yes" : "no"); profile identity: \(classify(profileID))"
+    let profileText = "profile present: \(profile ? "yes" : "no"); profile identity: \(classify(profileID)); profile capability claims: \(capabilities(profileEnt))"
     let unavailable = "XML signed entitlements unavailable; \(profileText)"
     // The archive is validated as arm64. On a different Mach-O format, report
     // unavailable, rather than guessing or attempting to change its signature.
@@ -150,7 +158,7 @@ final class SlippiJITHelperProbe {
       let team = !(ent["com.apple.developer.team-identifier"] as? String ?? "").isEmpty
       let profileMatch = identifier.flatMap { signedID in profileID.map { signedID == $0 } }
       let profileMatchText = profileMatch.map { $0 ? "yes" : "no" } ?? "unavailable"
-      return "XML slot read; application identifier suffix matches bundle: \(matchText); signature identity: \(classify(identifier)); XML signature equals profile identity: \(profileMatchText); debug: \(debug ? "yes" : "no"); team ID present: \(team ? "yes" : "no"); \(profileText). Not cryptographic verification."
+      return "XML slot read; application identifier suffix matches bundle: \(matchText); signature identity: \(classify(identifier)); XML signature equals profile identity: \(profileMatchText); debug: \(debug ? "yes" : "no"); team ID present: \(team ? "yes" : "no"); XML signature capability claims: \(capabilities(ent)); \(profileText). Not cryptographic verification."
     }
     return unavailable + (sawDER ? "; DER slot present (not decoded)" : "")
   }
@@ -168,7 +176,11 @@ final class SlippiJITHelperProbe {
     let id = UUID()
     token = id
     let report = Self.installationReport()
-    callback = { message in completion(report + "\n\n" + message) }
+    let before = JitManager.shared().debuggerStatusObservation()
+    callback = { message in
+      let after = JitManager.shared().debuggerStatusObservation()
+      completion(report + "\n\n" + message + "\nHost debugger flag before/after helper: \(before) / \(after). No activation requested.")
+    }
     Task {
       var stage = "ExtensionKit monitor registration"
       do {

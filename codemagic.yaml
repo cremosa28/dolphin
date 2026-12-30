@@ -15,7 +15,7 @@ workflows:
         RUSTUP_TOOLCHAIN: "1.88.0"
         HOMEBREW_NO_AUTO_UPDATE: "1"
     scripts:
-      - name: Prepare expected host binding (V4.5)
+      - name: Prepare expected host binding (V4.6)
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR"
@@ -109,9 +109,9 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/.codemagic-build"
-          python3 "$CM_BUILD_DIR/Tools/Prepare-iLoader-Input.py" Slippi-iOS-V4.5-framework-study-unsigned.ipa Slippi-iOS-V4.5-framework-iLoader-input-unsigned.ipa "$SLIPPI_EXPECTED_HOST_ID"
+          python3 "$CM_BUILD_DIR/Tools/Prepare-iLoader-Input.py" Slippi-iOS-V4.6-framework-study-unsigned.ipa Slippi-iOS-V4.6-framework-iLoader-input-unsigned.ipa "$SLIPPI_EXPECTED_HOST_ID"
     artifacts:
       - .codemagic-build/build.log
       - .codemagic-build/extension-installation-report.txt
-      - .codemagic-build/Slippi-iOS-V4.5-framework-study-unsigned.ipa
-      - .codemagic-build/Slippi-iOS-V4.5-framework-iLoader-input-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.6-framework-study-unsigned.ipa
+      - .codemagic-build/Slippi-iOS-V4.6-framework-iLoader-input-unsigned.ipa

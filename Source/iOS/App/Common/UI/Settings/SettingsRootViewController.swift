@@ -29,7 +29,7 @@ class SettingsRootViewController : UITableViewController {
   @objc private func showSlippiMenu() {
     let defaults = UserDefaults.standard
     let economy = (defaults.object(forKey: "SlippiEconomyProfile") as? Bool) ?? true
-    let menu = UIAlertController(title: "Slippi iOS V4.5 (framework study)", message: economy ?
+    let menu = UIAlertController(title: "Slippi iOS V4.6 (diagnostics)", message: economy ?
       "Energy profile: Native resolution, no MSAA, shader cache. Changes apply when starting a game." :
       "Custom graphics profile. Changes apply when starting a game.", preferredStyle: .actionSheet)
     menu.addAction(UIAlertAction(title: economy ? "Use custom graphics" : "Use energy profile", style: .default) { _ in
@@ -111,14 +111,15 @@ class SettingsRootViewController : UITableViewController {
     return link.url
   }
 
+  private static let observationProcessID = UUID().uuidString
   private static var jitBaseline: String?
 
   private func currentJITObservation() -> String {
     let manager = JitManager.shared()
-    let flag = manager.checkIfProcessIsDebugged() ? "present" : "not detected"
+    let flag = manager.debuggerStatusObservation()
     let cached = manager.acquiredJit ? "yes" : "no"
     let txm = manager.deviceHasTxm ? "yes" : "no"
-    return "Debugger flag: \(flag)\nCore last reported JIT acquired: \(cached)\nTXM: \(txm)"
+    return "V4.6 JIT observation, \(ISO8601DateFormatter().string(from: Date()))\nProcess: \(Self.observationProcessID)\nDebugger flag: \(flag)\nCore last reported JIT acquired: \(cached)\nTXM: \(txm)"
   }
 
   private func profileObservation() -> String {
@@ -146,7 +147,7 @@ class SettingsRootViewController : UITableViewController {
   private func showJITObservation() {
     let current = currentJITObservation()
     let baseline = SettingsRootViewController.jitBaseline.map { "\n\nSaved observation in this process:\n\($0)" } ?? "\n\nNo observation saved in this process."
-    let message = "\(current)\n\n\(profileObservation())\(baseline)\n\nA debugger flag does not prove executable-memory readiness or VPN independence. Do not disconnect during a match or initial JIT setup."
+    let message = "\(current)\n\n\(profileObservation())\(baseline)\n\nA debugger flag does not prove executable-memory readiness or VPN independence. Save an observation before manual JIT setup, then return after a normal offline game and share the new report. Keep the existing VPN connected. A changed process identifier invalidates the comparison."
     let alert = UIAlertController(title: "JIT and signing diagnostics", message: message, preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "Save current observation", style: .default) { _ in
       SettingsRootViewController.jitBaseline = current
